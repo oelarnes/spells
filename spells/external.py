@@ -42,13 +42,14 @@ def _add(
         set_code, View.DRAFT, event_type=event_type, force_download=force_download
     )
     draft_names = cards.names_from_parquet(set_code, event_type)
+    # a new set's cards are only in a cache synced since it was released
+    _sync_scryfall()
     cards.write_card_file(set_code, draft_names, force_download=force_download)
     download_data_set(
         set_code, View.GAME, event_type=event_type, force_download=force_download
     )
 
     get_set_context(set_code, event_type=event_type, force_download=force_download)
-    _sync_scryfall()
     return 0
 
 

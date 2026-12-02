@@ -8,6 +8,7 @@ import requests
 from spells import cache
 from spells import console
 from spells import http
+from spells import scryfall
 from spells.enums import ColName, View, EventType
 
 
@@ -38,90 +39,88 @@ def _fetch_mtg_json(set_code: str) -> dict:
     return http.get_json(MTG_JSON_TEMPLATE.format(set_code=set_code))
 
 
-def _extract_value(set_code: str, name: str, card_dict: dict, field: CardAttr):
-    scryfall_id = card_dict.get("identifiers", {}).get("scryfallId", "")
-    if scryfall_id:
-        d1 = scryfall_id[0]
-        d2 = scryfall_id[1]
-        img_url = f"https://cards.scryfall.io/large/front/{d1}/{d2}/{scryfall_id}.jpg"
-    else:
-        img_url = ""
+SUPERTYPES = frozenset({"Basic", "Legendary", "Snow", "World", "Ongoing", "Host"})
+
+
+def _wubrg(colors) -> str:
+    return "".join(color for color in "WUBRG" if color in (colors or ()))
+
+
+def _extract_value(set_code: str, name: str, card: dict, field: CardAttr):
+    # per-face fields come from the front face, the side 17Lands names the card by
+    front = (card.get("card_faces") or [card])[0]
+    types, _, subtypes = front.get("type_line", "").partition(" — ")
     match field:
         case CardAttr.NAME:
             return name
         case CardAttr.SET_CODE:
-            return card_dict.get("setCode", "")
+            return card.get("set", "").upper()
         case CardAttr.COLOR:
-            return "".join(card_dict.get("colors", []))
+            return _wubrg(card.get("colors", front.get("colors")))
         case CardAttr.RARITY:
-            return card_dict.get("rarity", "")
+            return card.get("rarity", "")
         case CardAttr.COLOR_IDENTITY:
-            return "".join(card_dict.get("colorIdentity", []))
+            return _wubrg(card.get("color_identity"))
         case CardAttr.CARD_TYPE:
-            return " ".join(card_dict.get("types", []))
+            return " ".join(t for t in types.split() if t not in SUPERTYPES)
         case CardAttr.SUBTYPE:
-            return " ".join(card_dict.get("subtypes", []))
+            return subtypes
         case CardAttr.MANA_VALUE:
-            return card_dict.get("manaValue", 0)
+            return float(card.get("cmc", 0))
         case CardAttr.MANA_COST:
-            return card_dict.get("manaCost", "")
+            return front.get("mana_cost", "")
         case CardAttr.POWER:
-            return card_dict.get("power", None)
+            return front.get("power")
         case CardAttr.TOUGHNESS:
-            return card_dict.get("toughness", None)
+            return front.get("toughness")
         case CardAttr.IS_BONUS_SHEET:
-            return card_dict.get("setCode", set_code) != set_code
+            return bool(card) and card["set"].upper() != set_code.upper()
         case CardAttr.IS_DFC:
-            return len(card_dict.get("otherFaceIds", [])) > 0
+            return bool(card.get("card_faces"))
         case CardAttr.ORACLE_TEXT:
-            return card_dict.get("text", "")
+            return front.get("oracle_text", "")
         case CardAttr.CARD_JSON:
-            return card_dict.get("json", "")
+            return json.dumps(card) if card else ""
         case CardAttr.SCRYFALL_ID:
-            return scryfall_id
+            return card.get("id", "")
         case CardAttr.IMAGE_URL:
-            return img_url
+            return (card.get("image_uris") or front.get("image_uris") or {}).get(
+                "large", ""
+            )
+
+
+def _booster_source_sets(draft_set_code: str) -> list[str]:
+    """Sets the draft booster pulls from, per MTGJSON, or none if it doesn't say."""
+    try:
+        booster_info = _fetch_mtg_json(draft_set_code)["data"].get("booster") or {}
+    except (requests.RequestException, KeyError):
+        return []
+    if not booster_info:
+        return []
+    booster_type = next(
+        (kind for kind in ("play", "draft") if kind in booster_info),
+        next(iter(booster_info)),
+    )
+    return booster_info[booster_type].get("sourceSetCodes", [])
 
 
 def card_df(draft_set_code: str, names: list[str]) -> pl.DataFrame:
-    draft_set_json = _fetch_mtg_json(draft_set_code)
-    booster_info = draft_set_json["data"].get("booster")
-
-    if booster_info:
-        booster_type = (
-            "play"
-            if "play" in booster_info
-            else "draft"
-            if "draft" in booster_info
-            else list(booster_info.keys())[0]
-        )
-        set_codes = booster_info[booster_type]["sourceSetCodes"]
-        set_codes.reverse()
-    else:
-        # Some products (e.g. the OM1 pick-two set) have no booster info in
-        # MTGJSON; their cards come only from their own set list.
-        set_codes = [draft_set_code]
-
-    card_data_map = {}
-    for set_code in set_codes:
-        if set_code != draft_set_code:
-            card_data = _fetch_mtg_json(set_code)["data"]["cards"]
-        else:
-            card_data = draft_set_json["data"]["cards"]
-
-        card_data.reverse()  # prefer front face for split cards
-        for item in card_data:
-            item["json"] = json.dumps(item)
-
-        face_name_cards = [item for item in card_data if "faceName" in item]
-        card_data_map.update({item["faceName"]: item for item in face_name_cards})
-        card_data_map.update({item["name"]: item for item in card_data})
+    """Card attributes for `names` from the local Scryfall cache, preferring
+    printings from the draft set and then the sets its booster pulls from."""
+    scryfall.ensure()
+    preferred = [draft_set_code] + [
+        code for code in _booster_source_sets(draft_set_code) if code != draft_set_code
+    ]
+    printings = scryfall.lookup(names, preferred)
+    if missing := [name for name in names if name not in printings]:
+        console.info(f"{len(missing)} cards not found in the Scryfall cache:")
+        console.detail(", ".join(missing))
 
     return pl.DataFrame(
         [
             {
                 field: _extract_value(
-                    draft_set_code, name, card_data_map.get(name, {}), field
+                    draft_set_code, name, printings.get(name, {}), field
                 )
                 for field in CardAttr
             }
@@ -242,8 +241,8 @@ def write_card_file(
     Basic lands are always included: they appear in every set's game data but
     not always in draft packs (the `names_from_parquet` source) or the card
     ratings API, so the card file's name set is canonicalized to include them
-    regardless of caller. On first call: fetches MTGJSON and writes the card
-    file. On subsequent calls with the same names: validates and returns 1.
+    regardless of caller. On first call: builds the card file from the
+    Scryfall cache. On subsequent calls with the same names: validates and returns 1.
     On subsequent calls with different names: raises ValueError — run
     `spells refresh {set_code}` to regenerate. With force_download=True:
     always overwrites.
@@ -263,7 +262,7 @@ def write_card_file(
         console.info(f"Card file validated ({len(names)} cards match)")
         return 1
 
-    console.info("Fetching card data from mtgjson.com and writing card file")
+    console.info("Writing card file from the Scryfall cache")
     df = card_df(draft_set_code, names)
     os.makedirs(os.path.dirname(card_filepath), exist_ok=True)
     df.write_parquet(card_filepath)
