@@ -23,7 +23,7 @@ from spells import cache
 import spells.filter as spells_filter
 from spells import manifest
 from spells.columns import ColDef, ColSpec, get_specs
-from spells.cards import write_card_file, names_from_parquet
+from spells.cards import names_from_parquet, refresh_stale_card_file, write_card_file
 from spells.enums import View, ColName, ColType, EventType, TimePeriod
 from spells.log import make_verbose
 from spells.card_data_files import base_ratings_df, CacheUsage
@@ -277,6 +277,10 @@ def _hydrate_col_defs(
     card_only: bool = False,
     names: list[str] | None = None,
 ):
+    if not card_only:
+        # the card file caches the Scryfall utility's output for the set
+        refresh_stale_card_file(set_code)
+
     if names is None:
         names = get_names(set_code)
 

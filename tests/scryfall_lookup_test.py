@@ -1,9 +1,12 @@
 import gzip
 import json
 
+import polars as pl
 import pytest
 
-from spells import cards, scryfall
+from spells import ColName, cache, cards, scryfall, summon
+from spells.draft_data import get_names
+from spells.enums import EventType, View
 
 
 def printing(name, set_code, number, **fields):
@@ -127,7 +130,7 @@ def test_tokens_and_missing_names_are_left_out(cache_of):
 
 
 def test_card_attributes_come_from_the_chosen_printing(cache_of, monkeypatch):
-    monkeypatch.setattr(cards, "_booster_source_sets", lambda code: ["TST", "SPG"])
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: ["TST", "SPG"])
     cache_of(
         [
             printing(
@@ -174,3 +177,97 @@ def test_card_attributes_come_from_the_chosen_printing(cache_of, monkeypatch):
 
     assert unknown["name"] == "Unknown"
     assert unknown["set_code"] == "" and not unknown["is_bonus_sheet"]
+
+
+def no_mtgjson(code):
+    raise AssertionError("booster sets should come from the caller or set context")
+
+
+def test_a_card_file_records_the_cache_version_it_was_built_from(cache_of, monkeypatch):
+    monkeypatch.setattr(cards, "booster_source_sets", no_mtgjson)
+    cache_of([printing("Opt", "tst", "1"), printing("Opt", "spg", "9")])
+
+    cards.write_card_file("TST", ["Opt"], booster_sets=["SPG"])
+
+    df = pl.read_parquet(cache.data_file_path("TST", View.CARD))
+    assert set(df[cards.SCRYFALL_VERSION]) == {"x"}
+    assert df.filter(pl.col("name") == "Opt")["set_code"][0] == "TST"
+
+
+def _stamp(version):
+    fp = cache.data_file_path("TST", View.CARD)
+    pl.read_parquet(fp).with_columns(
+        pl.lit(version).alias(cards.SCRYFALL_VERSION)
+    ).write_parquet(fp)
+
+
+def test_a_card_file_from_older_scryfall_data_is_rebuilt(cache_of, monkeypatch):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    cache_of([printing("Opt", "tst", "1", rarity="common")])
+    cards.write_card_file("TST", ["Opt"])
+    cache_of([printing("Opt", "tst", "1", rarity="rare")])
+
+    assert not cards.refresh_stale_card_file("TST")
+    _stamp("older")
+    assert cards.refresh_stale_card_file("TST")
+
+    df = pl.read_parquet(cache.data_file_path("TST", View.CARD))
+    assert df.filter(pl.col("name") == "Opt")["rarity"][0] == "rare"
+    assert set(df[cards.SCRYFALL_VERSION]) == {"x"}
+
+
+def test_without_a_cache_the_card_file_is_left_alone(monkeypatch, tmp_path):
+    monkeypatch.setenv("SPELLS_DATA_HOME", str(tmp_path))
+    fp = cache.data_file_path("TST", View.CARD)
+    (tmp_path / "external" / "TST").mkdir(parents=True)
+    pl.DataFrame({"name": ["Opt"], "rarity": ["common"]}).write_parquet(fp)
+
+    assert not cards.refresh_stale_card_file("TST")
+    assert pl.read_parquet(fp).columns == ["name", "rarity"]
+
+
+def test_a_rebuild_prefers_the_booster_sets_stored_in_the_set_context(
+    cache_of, monkeypatch
+):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    cache_of(
+        [
+            printing("Guest", "spg", "7", released_at="2025-01-01"),
+            printing("Guest", "new", "1", released_at="2026-06-01"),
+        ]
+    )
+    cards.write_card_file("TST", ["Guest"])
+    assert (
+        pl.read_parquet(cache.data_file_path("TST", View.CARD)).filter(
+            pl.col("name") == "Guest"
+        )["set_code"][0]
+        == "NEW"
+    )
+
+    monkeypatch.setattr(cards, "booster_source_sets", no_mtgjson)
+    pl.DataFrame(
+        {"picks_per_pack": [14], "booster_sets": [["SPG"]]},
+        schema={"picks_per_pack": pl.Int64, "booster_sets": pl.List(pl.String)},
+    ).write_parquet(cache.data_file_path("TST", "context", EventType.PREMIER))
+    _stamp("older")
+    cards.refresh_stale_card_file("TST")
+
+    df = pl.read_parquet(cache.data_file_path("TST", View.CARD))
+    assert df.filter(pl.col("name") == "Guest")["set_code"][0] == "SPG"
+
+
+def test_summon_rebuilds_a_stale_card_file_before_using_it(
+    fake_draft_sets, cache_of, monkeypatch
+):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    names = get_names("TST")
+    cache_of(
+        [
+            printing(name, "tst", str(i + 1), rarity="mythic")
+            for i, name in enumerate(names)
+        ]
+    )
+
+    result = summon("TST", columns=[ColName.RARITY], group_by=[ColName.NAME])
+
+    assert set(result[ColName.RARITY].drop_nulls()) == {"mythic"}
