@@ -271,3 +271,52 @@ def test_summon_rebuilds_a_stale_card_file_before_using_it(
     result = summon("TST", columns=[ColName.RARITY], group_by=[ColName.NAME])
 
     assert set(result[ColName.RARITY].drop_nulls()) == {"mythic"}
+
+
+def test_names_17lands_spells_differently_are_matched_by_spelling(cache_of):
+    cache_of(
+        [
+            printing("Sol'Kanar the Tainted", "dmu", "219"),
+            printing("All Good Things...", "trk", "226"),
+            printing("Bespoke Bō", "tmt", "31"),
+            printing("Baba Lysaga, Night Witch", "hbg", "232"),
+        ]
+    )
+    requested = [
+        "Sol'kanar the Tainted",
+        "All Good Things . . .",
+        "Bespoke B?",
+        "A-Baba Lysaga, Night Witch",
+    ]
+    assert {
+        name: card["name"] for name, card in scryfall.lookup(requested).items()
+    } == {
+        "Sol'kanar the Tainted": "Sol'Kanar the Tainted",
+        "All Good Things . . .": "All Good Things...",
+        "Bespoke B?": "Bespoke Bō",
+        "A-Baba Lysaga, Night Witch": "Baba Lysaga, Night Witch",
+    }
+
+
+def test_a_spelling_that_fits_two_cards_is_left_unmatched(cache_of):
+    cache_of([printing("Bespoke Bō", "tmt", "31"), printing("Bespoke Bé", "abc", "1")])
+    assert scryfall.lookup(["Bespoke B?"]) == {}
+
+
+def test_a_preferred_set_settles_a_spelling_that_fits_two_cards(cache_of):
+    cache_of([printing("Bespoke Bō", "tmt", "31"), printing("Bespoke Bé", "abc", "1")])
+    assert (
+        scryfall.lookup(["Bespoke B?"], ["tmt"])["Bespoke B?"]["name"] == "Bespoke Bō"
+    )
+
+
+def test_a_card_file_keeps_the_17lands_spelling(cache_of, monkeypatch):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    cache_of([printing("Bespoke Bō", "tmt", "31", rarity="common")])
+
+    row = cards.card_df("TMT", ["Bespoke B?"]).to_dicts()[0]
+    assert (row["name"], row["set_code"], row["rarity"]) == (
+        "Bespoke B?",
+        "TMT",
+        "common",
+    )

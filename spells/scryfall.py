@@ -230,13 +230,16 @@ def _preference(card: dict, set_codes: Sequence[str]) -> tuple:
     )
 
 
-def lookup(names: Iterable[str], set_codes: Sequence[str] = ()) -> dict[str, dict]:
+def lookup(
+    names: Iterable[str], set_codes: Sequence[str] = (), respell: bool = True
+) -> dict[str, dict]:
     """The preferred printing of each name, as Scryfall's JSON.
 
     Names are matched as 17Lands spells them, or by Scryfall's full name.
     `set_codes` lists the sets to prefer, in order; a name printed in none of
     them comes from whichever printing ranks best across the whole cache.
-    Names the cache doesn't have are left out.
+    Names that match nothing exactly are tried by spelling, unless `respell`
+    is off. Names the cache doesn't have are left out.
     """
     wanted = set(names)
     preferred_sets = [code.lower() for code in set_codes]
@@ -260,7 +263,74 @@ def lookup(names: Iterable[str], set_codes: Sequence[str] = ()) -> dict[str, dic
                 for key in {seventeen_lands_name(card), card["name"]} & wanted:
                     candidates.setdefault(key, []).append(card)
 
-    return {
+    found = {
         name: min(printings, key=lambda card: _preference(card, preferred_sets))
         for name, printings in candidates.items()
+    }
+    if respell and (unmatched := wanted - found.keys()):
+        found |= _respelled(unmatched, preferred_sets)
+    return found
+
+
+def _spelling(name: str) -> str:
+    """A name with case, punctuation and spacing ignored. 17Lands writes a
+    character it can't encode as `?`, which is kept to match any one letter."""
+    return re.sub(r"[^\w?]", "", name.casefold())
+
+
+def _spelling_pattern(name: str) -> re.Pattern:
+    # Alchemy's rebalanced `A-` cards aren't in Scryfall's bulk data, so they
+    # match the card they rebalance
+    name = name.removeprefix("A-")
+    return re.compile(
+        "".join("\\w" if c == "?" else re.escape(c) for c in _spelling(name)) + "$"
+    )
+
+
+def _respelled(names: Iterable[str], preferred_sets: Sequence[str]) -> dict[str, dict]:
+    """Printings for names 17Lands spells differently from Scryfall, matched by
+    spelling: the preferred sets first, then the whole cache. A spelling that
+    fits more than one card is left unmatched."""
+    in_sets = "where p.set_code in ({})".format(",".join("?" * len(preferred_sets)))
+    names_query = """select p.name from printings p {where}
+        union select f.name from face_names f join printings p using (id) {where}"""
+    with closing(connect()) as db:
+        scopes = [
+            [
+                row[0]
+                for row in db.execute(
+                    names_query.format(where=in_sets), preferred_sets * 2
+                )
+            ]
+            if preferred_sets
+            else [],
+            [row[0] for row in db.execute(names_query.format(where=""))],
+        ]
+    spellings = [{_spelling(real): real for real in scope} for scope in scopes]
+
+    matches = {}
+    for name in names:
+        pattern = _spelling_pattern(name)
+        for spelled in spellings:
+            # the name's own spelling already failed the exact lookup, as a
+            # back face or a token does
+            hits = {
+                real
+                for key, real in spelled.items()
+                if pattern.match(key) and real != name
+            }
+            if len(hits) == 1:
+                matches[name] = hits.pop()
+                break
+            if len(hits) > 1:
+                console.info(f"{name!r} could be any of {sorted(hits)}; left unmatched")
+                break
+    if not matches:
+        return {}
+
+    console.info(f"Matched {len(matches)} names by spelling:")
+    console.detail(", ".join(f"{name} → {real}" for name, real in matches.items()))
+    printings = lookup(set(matches.values()), preferred_sets, respell=False)
+    return {
+        name: printings[real] for name, real in matches.items() if real in printings
     }
