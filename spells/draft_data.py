@@ -302,9 +302,14 @@ def _hydrate_col_defs(
         expr = _determine_expression(col, spec, names, card_context, set_context)
         dependencies = _infer_dependencies(col, expr, specs, names)
 
-        sig_expr = expr if isinstance(expr, pl.Expr) else expr[0]
+        # a per-card column has one expression per card, each built from that
+        # card's context, so all of them have to be in the signature
+        sig_exprs = (expr,) if isinstance(expr, pl.Expr) else expr
+        sig_expr = sig_exprs[0]
         try:
-            expr_sig = sig_expr.meta.serialize(format="json")
+            expr_sig = hashlib.md5(
+                "".join(e.meta.serialize(format="json") for e in sig_exprs).encode()
+            ).hexdigest()
         except pl.exceptions.ComputeError:
             if spec.version is not None:
                 expr_sig = col + spec.version
