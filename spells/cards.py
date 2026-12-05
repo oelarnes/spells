@@ -89,7 +89,7 @@ def _extract_value(set_code: str, name: str, card: dict, field: CardAttr):
             )
 
 
-def _booster_source_sets(draft_set_code: str) -> list[str]:
+def booster_source_sets(draft_set_code: str) -> list[str]:
     """Sets the draft booster pulls from, per MTGJSON, or none if it doesn't say."""
     try:
         booster_info = _fetch_mtg_json(draft_set_code)["data"].get("booster") or {}
@@ -104,12 +104,17 @@ def _booster_source_sets(draft_set_code: str) -> list[str]:
     return booster_info[booster_type].get("sourceSetCodes", [])
 
 
-def card_df(draft_set_code: str, names: list[str]) -> pl.DataFrame:
+def card_df(
+    draft_set_code: str, names: list[str], booster_sets: list[str] | None = None
+) -> pl.DataFrame:
     """Card attributes for `names` from the local Scryfall cache, preferring
-    printings from the draft set and then the sets its booster pulls from."""
+    printings from the draft set and then the sets its booster pulls from.
+    Without `booster_sets`, MTGJSON is asked for them."""
     scryfall.ensure()
+    if booster_sets is None:
+        booster_sets = booster_source_sets(draft_set_code)
     preferred = [draft_set_code] + [
-        code for code in _booster_source_sets(draft_set_code) if code != draft_set_code
+        code for code in booster_sets if code != draft_set_code
     ]
     printings = scryfall.lookup(names, preferred)
     if missing := [name for name in names if name not in printings]:
@@ -231,19 +236,74 @@ class CardFileMismatch(ValueError):
         )
 
 
+# the Scryfall cache version a card file was built from, on every row
+SCRYFALL_VERSION = "scryfall_updated_at"
+
+
+def _stored_booster_sets(draft_set_code: str) -> list[str] | None:
+    """The booster sets recorded in any of the set's context files."""
+    set_dir = cache.external_set_path(draft_set_code)
+    if not os.path.isdir(set_dir):
+        return None
+    for entry in sorted(os.listdir(set_dir)):
+        if entry.endswith("_context.parquet"):
+            context = pl.read_parquet(os.path.join(set_dir, entry))
+            if "booster_sets" in context.columns and len(context) == 1:
+                return context["booster_sets"][0].to_list()
+    return None
+
+
+def _build_card_file(
+    draft_set_code: str, names: list[str], booster_sets: list[str] | None
+) -> None:
+    if booster_sets is None:
+        booster_sets = _stored_booster_sets(draft_set_code)
+    df = card_df(draft_set_code, names, booster_sets)
+    version = scryfall.meta()["updated_at"]
+    card_filepath = cache.data_file_path(draft_set_code, View.CARD)
+    os.makedirs(os.path.dirname(card_filepath), exist_ok=True)
+    df.with_columns(pl.lit(version).alias(SCRYFALL_VERSION)).write_parquet(
+        card_filepath
+    )
+    console.info(f"Wrote file {card_filepath}")
+
+
+def refresh_stale_card_file(
+    draft_set_code: str, booster_sets: list[str] | None = None
+) -> bool:
+    """Rebuild the set's card file if it was built from older Scryfall data than
+    the cache now holds. Without a cache, or a card file, nothing changes."""
+    current = scryfall.meta()
+    card_filepath = cache.data_file_path(draft_set_code, View.CARD)
+    if current is None or not os.path.isfile(card_filepath):
+        return False
+    existing = pl.read_parquet(card_filepath)
+    if (
+        SCRYFALL_VERSION in existing.columns
+        and existing[SCRYFALL_VERSION][0] == current["updated_at"]
+    ):
+        return False
+    console.info(f"Rebuilding the {draft_set_code} card file from newer Scryfall data")
+    _build_card_file(draft_set_code, existing["name"].to_list(), booster_sets)
+    return True
+
+
 def write_card_file(
     draft_set_code: str,
     names: list[str],
     force_download: bool = False,
+    booster_sets: list[str] | None = None,
 ) -> int:
-    """Write (or validate) the set-level card attribute parquet.
+    """Write (or validate) the set-level card attribute parquet, a cache of the
+    Scryfall utility's output for the set.
 
     Basic lands are always included: they appear in every set's game data but
     not always in draft packs (the `names_from_parquet` source) or the card
     ratings API, so the card file's name set is canonicalized to include them
     regardless of caller. On first call: builds the card file from the
-    Scryfall cache. On subsequent calls with the same names: validates and returns 1.
-    On subsequent calls with different names: raises ValueError — run
+    Scryfall cache. On subsequent calls with the same names: rebuilds it if the
+    Scryfall cache has moved on, otherwise validates and returns 1. On
+    subsequent calls with different names: raises ValueError — run
     `spells refresh {set_code}` to regenerate. With force_download=True:
     always overwrites.
     """
@@ -259,12 +319,11 @@ def write_card_file(
                 only_in_data=sorted(incoming - existing),
                 only_in_file=sorted(existing - incoming),
             )
+        if refresh_stale_card_file(draft_set_code, booster_sets):
+            return 0
         console.info(f"Card file validated ({len(names)} cards match)")
         return 1
 
     console.info("Writing card file from the Scryfall cache")
-    df = card_df(draft_set_code, names)
-    os.makedirs(os.path.dirname(card_filepath), exist_ok=True)
-    df.write_parquet(card_filepath)
-    console.info(f"Wrote file {card_filepath}")
+    _build_card_file(draft_set_code, names, booster_sets)
     return 0

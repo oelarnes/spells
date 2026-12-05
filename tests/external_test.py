@@ -27,10 +27,12 @@ def record_io(monkeypatch: pytest.MonkeyPatch):
 
     def fake_card(set_code, names, **kw):
         calls["card"].append((set_code, names))
+        calls.setdefault("card_booster_sets", []).append(kw.get("booster_sets"))
         return 0
 
     def fake_context(set_code, event_type=EventType.PREMIER, **kw):
         calls["context"].append((set_code, event_type))
+        calls.setdefault("context_booster_sets", []).append(kw.get("booster_sets"))
         return 0
 
     monkeypatch.setattr(external, "download_data_set", fake_download)
@@ -40,6 +42,7 @@ def record_io(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         external.scryfall, "sync", lambda **kw: calls["scryfall"].append(kw) or 0
     )
+    monkeypatch.setattr(external.cards, "booster_source_sets", lambda code: ["SPG"])
     return calls
 
 
@@ -53,6 +56,9 @@ def test_add_premier_downloads_full_set(record_io):
     assert record_io["card"] == [("TST", FAKE_NAMES)]
     assert record_io["context"] == [("TST", EventType.PREMIER)]
     assert record_io["scryfall"] == [{}]
+    # one MTGJSON lookup feeds both the card file and the stored set context
+    assert record_io["card_booster_sets"] == [["SPG"]]
+    assert record_io["context_booster_sets"] == [["SPG"]]
 
 
 def test_add_traditional_downloads_full_set_with_context(record_io):

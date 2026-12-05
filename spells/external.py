@@ -44,12 +44,20 @@ def _add(
     draft_names = cards.names_from_parquet(set_code, event_type)
     # a new set's cards are only in a cache synced since it was released
     _sync_scryfall()
-    cards.write_card_file(set_code, draft_names, force_download=force_download)
+    booster_sets = cards.booster_source_sets(set_code)
+    cards.write_card_file(
+        set_code, draft_names, force_download=force_download, booster_sets=booster_sets
+    )
     download_data_set(
         set_code, View.GAME, event_type=event_type, force_download=force_download
     )
 
-    get_set_context(set_code, event_type=event_type, force_download=force_download)
+    get_set_context(
+        set_code,
+        event_type=event_type,
+        force_download=force_download,
+        booster_sets=booster_sets,
+    )
     return 0
 
 
@@ -231,6 +239,7 @@ def get_set_context(
     set_code: str,
     event_type: EventType,
     force_download=False,
+    booster_sets: list[str] | None = None,
 ) -> int:
     context_fp = cache.data_file_path(set_code, "context", event_type)
     console.info("Calculating set context")
@@ -251,6 +260,13 @@ def get_set_context(
         [
             pl.col(ColName.DRAFT_DATE).min().alias("release_date"),
             pl.col(ColName.PICK_NUM).max().alias("picks_per_pack"),
+            # the sets the draft booster pulls from, which card lookups prefer
+            pl.lit(
+                cards.booster_source_sets(set_code)
+                if booster_sets is None
+                else booster_sets,
+                dtype=pl.List(pl.String),
+            ).alias("booster_sets"),
         ]
     )
 
