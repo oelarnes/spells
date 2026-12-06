@@ -320,3 +320,19 @@ def test_a_card_file_keeps_the_17lands_spelling(cache_of, monkeypatch):
         "TMT",
         "common",
     )
+
+
+def test_prefer_oldest_takes_the_original_printing_by_the_same_rules(cache_of):
+    cache_of(
+        [
+            printing("Bolt", "new", "1", released_at="2026-10-01"),
+            printing("Bolt", "lea", "161", released_at="1993-08-05"),
+            printing("Bolt", "pre", "1", released_at="1990-01-01", promo=True),
+            printing("Bolt", "mid", "2", released_at="2010-01-01"),
+        ]
+    )
+    assert numbers(scryfall.lookup(["Bolt"], prefer_oldest=True)) == {"Bolt": "lea#161"}
+    assert numbers(scryfall.lookup(["Bolt"], ["mid"], prefer_oldest=True)) == {
+        "Bolt": "mid#2"
+    }
+    assert numbers(scryfall.lookup(["Bolt"])) == {"Bolt": "new#1"}

@@ -213,11 +213,11 @@ def _is_variant(card: dict) -> bool:
     )
 
 
-def _preference(card: dict, set_codes: Sequence[str]) -> tuple:
+def _preference(card: dict, set_codes: Sequence[str], oldest: bool = False) -> tuple:
     """Sort key: the first set listed, then English, then the regular printing
     over showcase, borderless and promo treatments, then a scanned image over a
-    placeholder, then the newest printing and, within a set, the lowest
-    collector number."""
+    placeholder, then the newest printing (or the oldest) and, within a set,
+    the lowest collector number."""
     set_code = card["set"].lower()
     number = re.match(r"\d+", card["collector_number"])
     return (
@@ -225,19 +225,24 @@ def _preference(card: dict, set_codes: Sequence[str]) -> tuple:
         card["lang"] != "en",
         _is_variant(card),
         card.get("image_status", "missing") in UNSCANNED,
-        -dt.date.fromisoformat(card["released_at"]).toordinal(),
+        (1 if oldest else -1) * dt.date.fromisoformat(card["released_at"]).toordinal(),
         int(number.group()) if number else float("inf"),
     )
 
 
 def lookup(
-    names: Iterable[str], set_codes: Sequence[str] = (), respell: bool = True
+    names: Iterable[str],
+    set_codes: Sequence[str] = (),
+    respell: bool = True,
+    prefer_oldest: bool = False,
 ) -> dict[str, dict]:
     """The preferred printing of each name, as Scryfall's JSON.
 
     Names are matched as 17Lands spells them, or by Scryfall's full name.
     `set_codes` lists the sets to prefer, in order; a name printed in none of
-    them comes from whichever printing ranks best across the whole cache.
+    them comes from whichever printing ranks best across the whole cache: the
+    newest, which carries the current text, or with `prefer_oldest` the
+    original printing, as a cube wants.
     Names that match nothing exactly are tried by spelling, unless `respell`
     is off. Names the cache doesn't have are left out.
     """
@@ -264,11 +269,13 @@ def lookup(
                     candidates.setdefault(key, []).append(card)
 
     found = {
-        name: min(printings, key=lambda card: _preference(card, preferred_sets))
+        name: min(
+            printings, key=lambda card: _preference(card, preferred_sets, prefer_oldest)
+        )
         for name, printings in candidates.items()
     }
     if respell and (unmatched := wanted - found.keys()):
-        found |= _respelled(unmatched, preferred_sets)
+        found |= _respelled(unmatched, preferred_sets, prefer_oldest)
     return found
 
 
@@ -287,7 +294,9 @@ def _spelling_pattern(name: str) -> re.Pattern:
     )
 
 
-def _respelled(names: Iterable[str], preferred_sets: Sequence[str]) -> dict[str, dict]:
+def _respelled(
+    names: Iterable[str], preferred_sets: Sequence[str], prefer_oldest: bool
+) -> dict[str, dict]:
     """Printings for names 17Lands spells differently from Scryfall, matched by
     spelling: the preferred sets first, then the whole cache. A spelling that
     fits more than one card is left unmatched."""
@@ -330,7 +339,12 @@ def _respelled(names: Iterable[str], preferred_sets: Sequence[str]) -> dict[str,
 
     console.info(f"Matched {len(matches)} names by spelling:")
     console.detail(", ".join(f"{name} → {real}" for name, real in matches.items()))
-    printings = lookup(set(matches.values()), preferred_sets, respell=False)
+    printings = lookup(
+        set(matches.values()),
+        preferred_sets,
+        respell=False,
+        prefer_oldest=prefer_oldest,
+    )
     return {
         name: printings[real] for name, real in matches.items() if real in printings
     }
