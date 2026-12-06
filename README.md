@@ -25,7 +25,7 @@ $ spells add DSK
   🪄 add ✨ Unzipping and transforming to parquet (this might take a few minutes)...
   🪄 add ✨ Wrote file /home/joel/.local/share/spells/external/DSK/DSK_PremierDraft_draft.parquet
   🪄 clean ✨ No local cache found for set DSK
-  🪄 add ✨ Fetching card data from mtgjson.com and writing card file
+  🪄 add ✨ Writing card file from the Scryfall cache
   🪄 add ✨ Wrote file /home/joel/.local/share/spells/external/DSK/DSK_card.parquet
   🪄 add ✨ Calculating set context
   🪄 add ✨ Wrote file /home/joel/.local/share/spells/external/DSK/DSK_PremierDraft_context.parquet
@@ -84,9 +84,9 @@ Spells is not affiliated with 17Lands. Please review the [Usage Guidelines](http
 - Can aggregate over multiple sets at once, even all of them, if you want.
 - Supports "Deck Color Data" aggregations with built-in column definitions.
 - Lets you feed card metrics back in to column definitions to support scientific workflows like MLE
-- Provides a CLI tool `spells [status|add|refresh|clean|remove|path] [SET]` to download and manage external files
+- Provides a CLI tool `spells [status|add|refresh|clean|remove|path|scryfall] [SET]` to download and manage external files
 - Downloads and manages public datasets from 17Lands
-- Retrieves and models booster configuration and card data from [MTGJSON](https://mtgjson.com/)
+- Builds card data from a local cache of [Scryfall](https://scryfall.com/docs/api/bulk-data)'s bulk card data, and reads booster configuration from [MTGJSON](https://mtgjson.com/)
 - Is fully typed, linted, and statically analyzed for support of advanced IDE features
 - Provides optional enums for all base columns and built-in extensions, as well as for custom extension parameters
 - Uses Polars expressions to support second-stage aggregations and beyond like game-weighted z-scores with one call to summon
@@ -300,8 +300,15 @@ Run `spells` with no arguments for an overview of everything on disk — which s
 | `spells remove SET` | delete a set's downloaded data and derived cache |
 | `spells clean SET\|all` | delete derived cache files. Always safe: they rebuild on demand |
 | `spells path [SET] [--kind]` | print a data path, for scripting |
+| `spells scryfall [--lang LANG\|default]` | update the local Scryfall card cache, downloading only when Scryfall has published newer data |
 
 `add` and `refresh` take `--card-only` to build or check the card file against draft data already on disk, without downloading. `remove` requires `--yes` when run unattended, so a script can never hang on a confirmation prompt.
+
+### Card data
+
+Card attributes come from a local copy of Scryfall's bulk card data, kept under `<data home>/scryfall/` (about 720 MB). `spells add` and `refresh` update it when Scryfall has published something newer, and `spells scryfall` does so on its own. Each set's card file is a cache of that data: it records which Scryfall data built it and is rebuilt the next time it's read after the Scryfall copy changes. Without a Scryfall copy, existing card files are used as they are.
+
+Each card comes from the draft set's printing if there is one, then from the sets the draft booster pulls from (per MTGJSON), preferring English and the regular printing over showcase, borderless and promo versions. Names 17Lands spells differently from Scryfall are matched by spelling. `spells.scryfall.lookup(names, set_codes, prefer_oldest=False)` exposes the same lookup; `prefer_oldest=True` takes a card's original printing rather than its newest. See the [changelog](CHANGELOG.md) for what changed in 0.20.0.
 
 ## API
 
@@ -479,7 +486,7 @@ A table of all included columns. Columns can be referenced by enum or by string 
 | `NUM_GNS` | '"num_ns"` | `GAME` | `NAME_SUM` | `max(DECK - TUTORED - DRAWN - OPENING_HAND)` | Int |
 | `WON_NUM_GNS` | `"won_num_gms"` | `GAME` | `NAME_SUM` | | Int |
 | `SET_CODE` | `"set_code"` | `CARD` | `CARD_ATTR` | | String |
-| `COLOR` | `"color"` | `CARD` | `CARD_ATTR` | | String |
+| `COLOR` | `"color"` | `CARD` | `CARD_ATTR` | WUBRG order; a split card has both halves' colors | String |
 | `RARITY` | `"rarity"` | `CARD` | `CARD_ATTR` | | String |
 | `COLOR_IDENTITY` | `"color_identity"` | `CARD` | `CARD_ATTR` | | String |
 | `CARD_TYPE` | `"card_type"` | `CARD` | `CARD_ATTR` | | String |
@@ -494,7 +501,7 @@ A table of all included columns. Columns can be referenced by enum or by string 
 | `IS_BONUS_SHEET` | `"is_bonus_sheet"` | `CARD` | `CARD_ATTR` | `SET_CODE` != `EXPANSION` | Boolean |
 | `IS_DFC` | `"is_dfc"` | `CARD` | `CARD_ATTR` | Includes split cards | Boolean |
 | `ORACLE_TEXT` | `"oracle_text"` | `CARD` | `CARD_ATTR` | | String |
-| `CARD_JSON` | `"card_json"` | `CARD` | `CARD_ATTR` | The full dump of the mtgjson entry for the card as printed in the draft booster | String |
+| `CARD_JSON` | `"card_json"` | `CARD` | `CARD_ATTR` | The Scryfall card object for the chosen printing (MTGJSON's entry in card files built before 0.20) | String |
 | `PICKED_MATCH_WR` | `"picked_match_wr"` | | `AGG` | `EVENT_MATCH_WINS` / `EVENT_MATCHES` | Float |
 | `TROPHY_RATE` | `"trophy_rate"` | | `AGG` || Float |
 | `GAME_WR` | `"game_wr"` | | `AGG` | `NUM_WON` / `NUM_GAMES` | Float |

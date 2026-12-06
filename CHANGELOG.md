@@ -1,0 +1,38 @@
+# Changelog
+
+Earlier releases are listed on the [GitHub releases page](https://github.com/oelarnes/spells/releases).
+
+## 0.20.0 — card data from Scryfall
+
+Card attributes (color, rarity, types, mana value, oracle text, images and the rest of the card file) now come from a local copy of [Scryfall](https://scryfall.com/docs/api/bulk-data)'s bulk card data instead of MTGJSON. Each set's card file becomes a cache of that data, rebuilt automatically when the Scryfall copy is updated. MTGJSON is still used for one thing: which sets a draft booster pulls its cards from.
+
+### What happens when you upgrade
+
+1. **Nothing, until spells needs fresh card data.** Upgrading alone downloads nothing and leaves your card files as they are.
+2. **The first `spells add`, `spells refresh` or `spells scryfall` downloads Scryfall's bulk data** (about 80 MB, stored as about 720 MB under `<data home>/scryfall/`; around 15 seconds). Building a card file for a set you've never added does the same.
+3. **After that, each set's card file is rebuilt from Scryfall the first time it's read** (by `summon`, `lazy_select` or a draft lookup), in about a second, and again whenever the Scryfall copy is updated. `spells add` and `refresh` update it only when Scryfall has published something newer.
+4. **Cached `summon` results are recomputed once**, because their cache keys now cover every card's attributes (see Fixed).
+
+To keep using your current card files, don't run those commands. To rebuild everything at once instead of set by set, run `spells scryfall` and then `spells cards SET --rebuild` for each set.
+
+### What changes in the card file
+
+The card file keeps its columns, with these differences:
+
+- **`card_json`** holds the Scryfall card object for the chosen printing (keys like `type_line`, `oracle_text`, `cmc`, `card_faces`, `image_uris`) instead of MTGJSON's (`type`, `text`, `manaValue`, one record per face). Code that reads keys out of `card_json` needs updating. While sets are being rebuilt one by one, a data home can hold both shapes.
+- **`color`** and **`color_identity`** are in WUBRG order (`WU`, `UR`), as 17Lands writes them, and a split card carries both halves' colors (DSK's `Restricted Office // Lecture Hall` is `WU`, not `W`).
+- **`image_url`** is Scryfall's versioned image URL, so a browser or CDN never shows an outdated image (such as a preview-season scan) for a card.
+- **Printing choice:** each card comes from the draft set if it was printed there, then from the sets the booster pulls from, preferring the regular printing over showcase, borderless and promo versions. A card printed in none of those sets comes from its newest regular printing.
+- **Names 17Lands spells differently** from Scryfall are matched by spelling (`Bespoke B?` → Bespoke Bō, `Sol'kanar` → Sol'Kanar, Alchemy `A-` names → the original card). The card file keeps 17Lands' spelling as the name.
+- **Cards Scryfall doesn't have get blank attributes**, as cards MTGJSON lacked did before. Through the Omenpaths (OM1)'s Arena-only names are the known case.
+- A new **`scryfall_updated_at`** column records which Scryfall data built the file.
+
+### Added
+
+- `spells scryfall [--lang LANG|default] [--force]` updates the Scryfall cache. `--lang ja` keeps one language's printings from Scryfall's all-languages file.
+- `spells.scryfall.lookup(names, set_codes=(), prefer_oldest=False)` returns each name's preferred printing as Scryfall's JSON. `prefer_oldest=True` takes original printings instead of the newest, for cubes.
+- The set context now records `booster_sets`, the sets the draft booster pulls from, filled in by `spells add`.
+
+### Fixed
+
+- Cached aggregates went stale when a card other than the set's first changed attributes: a per-card column's cache key covered only the first card. It now covers all of them.
