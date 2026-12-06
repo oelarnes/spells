@@ -24,7 +24,7 @@ The card file keeps its columns, with these differences:
 - **`image_url`** is Scryfall's versioned image URL, so a browser or CDN never shows an outdated image (such as a preview-season scan) for a card.
 - **Printing choice:** each card comes from the draft set if it was printed there, then from the sets the booster pulls from, preferring the regular printing over showcase, borderless and promo versions. A card printed in none of those sets comes from its newest regular printing.
 - **Names 17Lands spells differently** from Scryfall are matched by spelling (`Bespoke B?` → Bespoke Bō, `Sol'kanar` → Sol'Kanar, Alchemy `A-` names → the original card). The card file keeps 17Lands' spelling as the name.
-- **Cards Scryfall doesn't have get blank attributes**, as cards MTGJSON lacked did before. Through the Omenpaths (OM1)'s Arena-only names are the known case.
+- **Names printed on a card other than its own**, such as Through the Omenpaths (OM1)'s Arena names, match the printing they're printed on, so OM1 card files describe OM1's cards. Cards Scryfall doesn't have at all get blank attributes, as cards MTGJSON lacked did before.
 - A new **`scryfall_updated_at`** column records which Scryfall data built the file.
 
 ### Added
