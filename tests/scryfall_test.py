@@ -1,5 +1,6 @@
 import gzip
 import json
+import sqlite3
 from contextlib import closing
 
 import pytest
@@ -128,3 +129,14 @@ def test_multi_face_cards_are_found_by_face_name(bulk, monkeypatch):
         assert stored("select id from face_names where name = 'Ice'") == ["5"]
     finally:
         PRINTINGS.pop()
+
+
+def test_a_cache_built_with_an_older_layout_is_rebuilt(bulk):
+    scryfall.sync()
+    with closing(sqlite3.connect(scryfall.db_path())) as db:
+        db.execute("delete from meta where key = 'schema'")
+        db.commit()
+
+    scryfall.sync()
+    assert len(bulk["downloads"]) == 2
+    assert scryfall.meta()["schema"] == scryfall.SCHEMA_VERSION

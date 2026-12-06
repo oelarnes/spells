@@ -336,3 +336,50 @@ def test_prefer_oldest_takes_the_original_printing_by_the_same_rules(cache_of):
         "Bolt": "mid#2"
     }
     assert numbers(scryfall.lookup(["Bolt"])) == {"Bolt": "new#1"}
+
+
+def test_a_name_no_card_has_matches_a_printed_name(cache_of, monkeypatch):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    cache_of(
+        [
+            printing("Origin of Spider-Man", "spm", "14", rarity="rare"),
+            printing(
+                "Origin of Spider-Man",
+                "om1",
+                "14",
+                rarity="rare",
+                printed_name="A Most Helpful Weaver",
+            ),
+            printing(
+                "Spider-Man // Peter",
+                "om1",
+                "20",
+                layout="transform",
+                card_faces=[
+                    {"name": "Spider-Man", "printed_name": "Ademi of the Silkchutes"},
+                    {"name": "Peter", "printed_name": "Ademi, Unmasked"},
+                ],
+            ),
+        ]
+    )
+    found = scryfall.lookup(
+        ["A Most Helpful Weaver", "Ademi of the Silkchutes"], ["om1"]
+    )
+    assert numbers(found) == {
+        "A Most Helpful Weaver": "om1#14",
+        "Ademi of the Silkchutes": "om1#20",
+    }
+    row = cards.card_df("OM1", ["A Most Helpful Weaver"]).to_dicts()[0]
+    assert (row["name"], row["set_code"]) == ("A Most Helpful Weaver", "OM1")
+
+
+def test_a_real_name_is_never_taken_by_another_cards_printed_name(cache_of):
+    cache_of(
+        [
+            printing("Shock", "tst", "5"),
+            printing(
+                "Other Card", "sld", "1", printed_name="Shock", released_at="2026-12-01"
+            ),
+        ]
+    )
+    assert numbers(scryfall.lookup(["Shock"])) == {"Shock": "tst#5"}
