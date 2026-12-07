@@ -153,6 +153,7 @@ class ColName(StrEnum):
     SCRYFALL_ID = "scryfall_id"
     IMAGE_URL = "image_url"
     ORACLE_NAME = "oracle_name"
+    ORACLE_ID = "oracle_id"
     # agg extensions
     PICKED_MATCH_WR = "picked_match_wr"
     TROPHY_RATE = "trophy_rate"

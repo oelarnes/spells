@@ -31,6 +31,7 @@ class CardAttr(StrEnum):
     SCRYFALL_ID = ColName.SCRYFALL_ID
     IMAGE_URL = ColName.IMAGE_URL
     ORACLE_NAME = ColName.ORACLE_NAME
+    ORACLE_ID = ColName.ORACLE_ID
 
 
 MTG_JSON_TEMPLATE = "https://mtgjson.com/api/v5/{set_code}.json"
@@ -88,6 +89,10 @@ def _extract_value(set_code: str, name: str, card: dict, field: CardAttr):
             # the card's name in the Oracle reference rather than as 17Lands or
             # the printing spell it; a card the cache lacks keeps its own name
             return scryfall.seventeen_lands_name(card) if card else name
+        case CardAttr.ORACLE_ID:
+            # Scryfall's identifier for the card across every printing and
+            # spelling; a reversible card carries it on its faces
+            return card.get("oracle_id", front.get("oracle_id")) if card else None
         case CardAttr.IMAGE_URL:
             return (card.get("image_uris") or front.get("image_uris") or {}).get(
                 "large", ""

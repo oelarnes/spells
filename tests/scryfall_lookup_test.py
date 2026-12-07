@@ -461,3 +461,37 @@ def test_grouping_by_oracle_name_merges_names_for_the_same_card(fake_draft_sets)
     merged = dict(zip(by_oracle["oracle_name"], by_oracle[ColName.NUM_TAKEN]))
     assert merged["Shared Card"] == taken[first] + taken[second]
     assert len(by_oracle) == len(by_name) - 1
+
+
+def test_oracle_id_is_shared_across_printings_and_spellings(cache_of, monkeypatch):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    cache_of(
+        [
+            printing("Origin of Spider-Man", "spm", "14", oracle_id="o-origin"),
+            printing(
+                "Origin of Spider-Man",
+                "om1",
+                "14",
+                oracle_id="o-origin",
+                printed_name="A Most Helpful Weaver",
+            ),
+            printing(
+                "Mirror // Mirror",
+                "om1",
+                "30",
+                layout="reversible_card",
+                card_faces=[
+                    {"name": "Mirror", "oracle_id": "o-mirror"},
+                    {"name": "Mirror", "oracle_id": "o-mirror"},
+                ],
+            ),
+        ]
+    )
+    om1 = cards.card_df("OM1", ["A Most Helpful Weaver", "Mirror", "Nope"])
+    spm = cards.card_df("SPM", ["Origin of Spider-Man"])
+    assert dict(zip(om1["name"], om1["oracle_id"])) == {
+        "A Most Helpful Weaver": "o-origin",
+        "Mirror": "o-mirror",
+        "Nope": None,
+    }
+    assert spm["oracle_id"][0] == "o-origin"

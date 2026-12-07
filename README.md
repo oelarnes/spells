@@ -503,6 +503,7 @@ A table of all included columns. Columns can be referenced by enum or by string 
 | `ORACLE_TEXT` | `"oracle_text"` | `CARD` | `CARD_ATTR` | | String |
 | `CARD_JSON` | `"card_json"` | `CARD` | `CARD_ATTR` | The Scryfall card object for the chosen printing (MTGJSON's entry in card files built before 0.20) | String |
 | `ORACLE_NAME` | `"oracle_name"` | `CARD` | `CARD_ATTR` | The card's name in the Oracle reference (front face for multi-face cards other than split cards), where `NAME` is 17Lands' spelling. Differs for Through the Omenpaths' Arena names and misspelled names; a card spells can't find keeps its `NAME` | String |
+| `ORACLE_ID` | `"oracle_id"` | `CARD` | `CARD_ATTR` | Scryfall's identifier for the card, shared by every printing and spelling of it; null for a card spells can't find | String |
 | `PICKED_MATCH_WR` | `"picked_match_wr"` | | `AGG` | `EVENT_MATCH_WINS` / `EVENT_MATCHES` | Float |
 | `TROPHY_RATE` | `"trophy_rate"` | | `AGG` || Float |
 | `GAME_WR` | `"game_wr"` | | `AGG` | `NUM_WON` / `NUM_GAMES` | Float |
