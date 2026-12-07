@@ -23,7 +23,12 @@ from spells import cache
 import spells.filter as spells_filter
 from spells import manifest
 from spells.columns import ColDef, ColSpec, get_specs
-from spells.cards import names_from_parquet, refresh_stale_card_file, write_card_file
+from spells.cards import (
+    names_from_parquet,
+    read_card_file,
+    refresh_stale_card_file,
+    write_card_file,
+)
 from spells.enums import View, ColName, ColType, EventType, TimePeriod
 from spells.log import make_verbose
 from spells.card_data_files import base_ratings_df, CacheUsage
@@ -78,7 +83,7 @@ def _get_card_context(
         fp = cache.data_file_path(set_code, View.CARD)
         if not os.path.isfile(fp):
             write_card_file(set_code, names_from_parquet(set_code, event_type))
-        card_df = pl.read_parquet(fp)
+        card_df = read_card_file(set_code)
         select_rows = _view_select(
             card_df, frozenset(columns), col_def_map, is_agg_view=False
         ).to_dicts()
@@ -693,8 +698,7 @@ def summon(
         )
         if View.CARD in m.view_cols:
             card_cols = m.view_cols[View.CARD].union({ColName.NAME})
-            fp = cache.data_file_path(code, View.CARD)
-            card_df = pl.read_parquet(fp)
+            card_df = read_card_file(code)
             select_df = _view_select(
                 card_df, card_cols, m.col_def_map, is_agg_view=False
             )

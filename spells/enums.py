@@ -152,6 +152,7 @@ class ColName(StrEnum):
     CARD_JSON = "card_json"
     SCRYFALL_ID = "scryfall_id"
     IMAGE_URL = "image_url"
+    ORACLE_NAME = "oracle_name"
     # agg extensions
     PICKED_MATCH_WR = "picked_match_wr"
     TROPHY_RATE = "trophy_rate"

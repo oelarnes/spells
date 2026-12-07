@@ -29,6 +29,7 @@ The card file keeps its columns, with these differences:
 
 ### Added
 
+- An `oracle_name` card attribute: the card's name in the Oracle reference (comprehensive rules 201.4, 201.6), next to `name`, which stays 17Lands' spelling and keeps joining to the draft and game data. Grouping or filtering by `oracle_name` lines up a card across sets however each one spells it, such as Through the Omenpaths' Arena names (interchangeable with the Spider-Man names, rule 201.3) or `Bespoke B?`. Card files built without it are rebuilt from the Scryfall cache, or read with `oracle_name` equal to `name` when there is no cache.
 - `spells scryfall [--lang LANG|default] [--force]` updates the Scryfall cache. `--lang ja` keeps one language's printings from Scryfall's all-languages file.
 - `spells.scryfall.lookup(names, set_codes=(), prefer_oldest=False)` returns each name's preferred printing as Scryfall's JSON. `prefer_oldest=True` takes original printings instead of the newest, for cubes.
 - The set context now records `booster_sets`, the sets the draft booster pulls from, filled in by `spells add`.

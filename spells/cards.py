@@ -30,6 +30,7 @@ class CardAttr(StrEnum):
     CARD_JSON = ColName.CARD_JSON
     SCRYFALL_ID = ColName.SCRYFALL_ID
     IMAGE_URL = ColName.IMAGE_URL
+    ORACLE_NAME = ColName.ORACLE_NAME
 
 
 MTG_JSON_TEMPLATE = "https://mtgjson.com/api/v5/{set_code}.json"
@@ -83,6 +84,10 @@ def _extract_value(set_code: str, name: str, card: dict, field: CardAttr):
             return json.dumps(card) if card else ""
         case CardAttr.SCRYFALL_ID:
             return card.get("id", "")
+        case CardAttr.ORACLE_NAME:
+            # the card's name in the Oracle reference rather than as 17Lands or
+            # the printing spell it; a card the cache lacks keeps its own name
+            return scryfall.seventeen_lands_name(card) if card else name
         case CardAttr.IMAGE_URL:
             return (card.get("image_uris") or front.get("image_uris") or {}).get(
                 "large", ""
@@ -268,11 +273,25 @@ def _build_card_file(
     console.info(f"Wrote file {card_filepath}")
 
 
+def read_card_file(draft_set_code: str) -> pl.DataFrame:
+    """The set's card file, with any card attribute it predates filled in: an
+    oracle name falls back to the card's own name, anything else is null."""
+    df = pl.read_parquet(cache.data_file_path(draft_set_code, View.CARD))
+    return df.with_columns(
+        (pl.col(ColName.NAME) if attr == CardAttr.ORACLE_NAME else pl.lit(None)).alias(
+            attr
+        )
+        for attr in CardAttr
+        if attr not in df.columns
+    )
+
+
 def refresh_stale_card_file(
     draft_set_code: str, booster_sets: list[str] | None = None
 ) -> bool:
     """Rebuild the set's card file if it was built from older Scryfall data than
-    the cache now holds. Without a cache, or a card file, nothing changes."""
+    the cache now holds, or lacks a card attribute spells now provides. Without
+    a cache, or a card file, nothing changes."""
     current = scryfall.meta()
     card_filepath = cache.data_file_path(draft_set_code, View.CARD)
     if current is None or not os.path.isfile(card_filepath):
@@ -281,9 +300,10 @@ def refresh_stale_card_file(
     if (
         SCRYFALL_VERSION in existing.columns
         and existing[SCRYFALL_VERSION][0] == current["updated_at"]
+        and set(CardAttr) <= set(existing.columns)
     ):
         return False
-    console.info(f"Rebuilding the {draft_set_code} card file from newer Scryfall data")
+    console.info(f"Rebuilding the {draft_set_code} card file from the Scryfall cache")
     _build_card_file(draft_set_code, existing["name"].to_list(), booster_sets)
     return True
 

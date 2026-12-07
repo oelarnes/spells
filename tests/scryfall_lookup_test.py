@@ -383,3 +383,81 @@ def test_a_real_name_is_never_taken_by_another_cards_printed_name(cache_of):
         ]
     )
     assert numbers(scryfall.lookup(["Shock"])) == {"Shock": "tst#5"}
+
+
+def test_oracle_name_is_the_name_in_the_oracle_reference(cache_of, monkeypatch):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    cache_of(
+        [
+            printing(
+                "Origin of Spider-Man",
+                "om1",
+                "14",
+                printed_name="A Most Helpful Weaver",
+            ),
+            printing(
+                "Spider-Man // Peter",
+                "om1",
+                "20",
+                layout="transform",
+                card_faces=[
+                    {"name": "Spider-Man", "printed_name": "Ademi of the Silkchutes"},
+                    {"name": "Peter"},
+                ],
+            ),
+            printing("Bespoke Bō", "om1", "31"),
+        ]
+    )
+    names = ["A Most Helpful Weaver", "Ademi of the Silkchutes", "Bespoke B?", "Nope"]
+    df = cards.card_df("OM1", names)
+    assert dict(zip(df["name"], df["oracle_name"])) == {
+        "A Most Helpful Weaver": "Origin of Spider-Man",
+        "Ademi of the Silkchutes": "Spider-Man",
+        "Bespoke B?": "Bespoke Bō",
+        "Nope": "Nope",
+    }
+
+
+def test_a_card_file_without_oracle_name_reads_its_own_names(monkeypatch, tmp_path):
+    monkeypatch.setenv("SPELLS_DATA_HOME", str(tmp_path))
+    (tmp_path / "external" / "TST").mkdir(parents=True)
+    pl.DataFrame({"name": ["Opt"], "rarity": ["common"]}).write_parquet(
+        cache.data_file_path("TST", View.CARD)
+    )
+    df = cards.read_card_file("TST")
+    assert df["oracle_name"].to_list() == ["Opt"]
+    assert df["image_url"].to_list() == [None]
+
+
+def test_a_card_file_missing_an_attribute_is_rebuilt(cache_of, monkeypatch):
+    monkeypatch.setattr(cards, "booster_source_sets", lambda code: [])
+    cache_of([printing("Opt", "tst", "1")])
+    cards.write_card_file("TST", ["Opt"])
+    fp = cache.data_file_path("TST", View.CARD)
+    pl.read_parquet(fp).drop("oracle_name").write_parquet(fp)
+
+    assert cards.refresh_stale_card_file("TST")
+    assert "oracle_name" in pl.read_parquet(fp).columns
+
+
+def test_grouping_by_oracle_name_merges_names_for_the_same_card(fake_draft_sets):
+    fp = cache.data_file_path("TST", View.CARD)
+    card_file = pl.read_parquet(fp)
+    first, second = card_file["name"][0], card_file["name"][1]
+    card_file.with_columns(
+        pl.when(pl.col("name").is_in([first, second]))
+        .then(pl.lit("Shared Card"))
+        .otherwise(pl.col("name"))
+        .alias("oracle_name")
+    ).write_parquet(fp)
+    get_names.cache_clear()
+
+    by_name = summon("TST", columns=[ColName.NUM_TAKEN], group_by=[ColName.NAME])
+    by_oracle = summon(
+        "TST", columns=[ColName.NUM_TAKEN], group_by=[ColName.ORACLE_NAME]
+    )
+
+    taken = dict(zip(by_name["name"], by_name[ColName.NUM_TAKEN]))
+    merged = dict(zip(by_oracle["oracle_name"], by_oracle[ColName.NUM_TAKEN]))
+    assert merged["Shared Card"] == taken[first] + taken[second]
+    assert len(by_oracle) == len(by_name) - 1

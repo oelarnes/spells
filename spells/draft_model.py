@@ -26,6 +26,7 @@ from spells.card_data_files import download_data_file
 from spells.cards import (
     card_df,
     names_from_parquet,
+    read_card_file,
     refresh_stale_card_file,
     write_card_file,
 )
@@ -134,7 +135,7 @@ def _card_attr_map(expansion: str, names: list[str]) -> dict[str, dict]:
     refresh_stale_card_file(expansion)
 
     if os.path.isfile(file_path):
-        df = pl.read_parquet(file_path)
+        df = read_card_file(expansion)
     else:
         try:
             df = card_df(expansion, names)
