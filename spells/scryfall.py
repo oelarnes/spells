@@ -25,6 +25,9 @@ ALL_CARDS = "all_cards"
 # sync() keeps whatever bulk file and language the cache already holds
 KEEP = object()
 
+# the cache's table layout; a cache built with another one is rebuilt on sync
+SCHEMA_VERSION = "2"
+
 SCHEMA = """
 create table printings (
     id text primary key,
@@ -36,6 +39,8 @@ create table printings (
     data text not null
 );
 create table face_names (id text not null, name text not null);
+-- names a printing carries other than its card's, such as OM1's Arena names
+create table printed_names (id text not null, name text not null);
 create table meta (key text primary key, value text);
 """
 
@@ -45,6 +50,7 @@ create index printings_set on printings (set_code, collector_number);
 create index printings_lang on printings (lang);
 create index printings_oracle on printings (oracle_id);
 create index face_names_name on face_names (name);
+create index printed_names_name on printed_names (name);
 """
 
 
@@ -103,9 +109,18 @@ def _build(gz_path: str, path: str, lang: str | None, meta_values: dict) -> int:
                     line,
                 ),
             )
+            faces = card.get("card_faces", [])
             db.executemany(
                 "insert into face_names values (?, ?)",
-                [(card["id"], face["name"]) for face in card.get("card_faces", [])],
+                [(card["id"], face["name"]) for face in faces],
+            )
+            db.executemany(
+                "insert into printed_names values (?, ?)",
+                [
+                    (card["id"], printed)
+                    for printed in {part.get("printed_name") for part in [card, *faces]}
+                    - {None}
+                ],
             )
             count += 1
         db.executescript(INDEXES)
@@ -139,6 +154,7 @@ def sync(lang: str | None | object = KEEP, force: bool = False) -> int:
     if (
         not force
         and current is not None
+        and current.get("schema") == SCHEMA_VERSION
         and (current["bulk_type"], current["lang"], current["updated_at"])
         == (bulk_type, lang, entry["updated_at"])
     ):
@@ -159,6 +175,7 @@ def sync(lang: str | None | object = KEEP, force: bool = False) -> int:
                 "lang": lang or "",
                 "updated_at": entry["updated_at"],
                 "synced_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "schema": SCHEMA_VERSION,
             },
         )
         if count == 0:
@@ -243,12 +260,15 @@ def lookup(
     them comes from whichever printing ranks best across the whole cache: the
     newest, which carries the current text, or with `prefer_oldest` the
     original printing, as a cube wants.
-    Names that match nothing exactly are tried by spelling, unless `respell`
-    is off. Names the cache doesn't have are left out.
+    A name no card has may be a printing's own printed name (OM1 prints its
+    Arena names on the cards they stand in for). Names that still match
+    nothing are tried by spelling, unless `respell` is off. Names the cache
+    doesn't have are left out.
     """
     wanted = set(names)
     preferred_sets = [code.lower() for code in set_codes]
     candidates: dict[str, list[dict]] = {}
+    by_printed_name: dict[str, list[dict]] = {}
     with closing(connect()) as db:
         ordered = sorted(wanted)
         for start in range(0, len(ordered), 500):
@@ -258,15 +278,28 @@ def lookup(
                 f"""select data from printings where name in ({marks})
                 union
                 select p.data from face_names f join printings p using (id)
-                where f.name in ({marks})""",
-                chunk + chunk,
+                where f.name in ({marks})
+                union
+                select p.data from printed_names n join printings p using (id)
+                where n.name in ({marks})""",
+                chunk * 3,
             )
             for (data,) in rows:
                 card = json.loads(data)
                 if card.get("layout") in SKIPPED_LAYOUTS:
                     continue
-                for key in {seventeen_lands_name(card), card["name"]} & wanted:
+                names_of_card = {seventeen_lands_name(card), card["name"]}
+                for key in names_of_card & wanted:
                     candidates.setdefault(key, []).append(card)
+                printed = {
+                    part.get("printed_name")
+                    for part in [card, *card.get("card_faces", [])]
+                }
+                for key in (printed - names_of_card) & wanted:
+                    by_printed_name.setdefault(key, []).append(card)
+    # a real card's name is never taken by another card's printed name
+    for name, printings in by_printed_name.items():
+        candidates.setdefault(name, printings)
 
     found = {
         name: min(
@@ -302,13 +335,14 @@ def _respelled(
     fits more than one card is left unmatched."""
     in_sets = "where p.set_code in ({})".format(",".join("?" * len(preferred_sets)))
     names_query = """select p.name from printings p {where}
-        union select f.name from face_names f join printings p using (id) {where}"""
+        union select f.name from face_names f join printings p using (id) {where}
+        union select n.name from printed_names n join printings p using (id) {where}"""
     with closing(connect()) as db:
         scopes = [
             [
                 row[0]
                 for row in db.execute(
-                    names_query.format(where=in_sets), preferred_sets * 2
+                    names_query.format(where=in_sets), preferred_sets * 3
                 )
             ]
             if preferred_sets
