@@ -127,10 +127,11 @@ def _card_attr_map(expansion: str, names: list[str]) -> dict[str, dict]:
     """
     file_path = cache.data_file_path(expansion, View.CARD)
 
+    premier = cache.premier_event_type(expansion)
     if not os.path.isfile(file_path) and os.path.isfile(
-        cache.data_file_path(expansion, View.DRAFT, EventType.PREMIER)
+        cache.data_file_path(expansion, View.DRAFT, premier)
     ):
-        write_card_file(expansion, names_from_parquet(expansion, EventType.PREMIER))
+        write_card_file(expansion, names_from_parquet(expansion, premier))
     refresh_stale_card_file(expansion)
 
     if os.path.isfile(file_path):
@@ -368,7 +369,7 @@ def draft_from_public_data(
     set_code: str,
     draft_id: str | None = None,
     *,
-    event_type: EventType = EventType.PREMIER,
+    event_type: EventType | None = None,
     filter_spec: dict[str, Any] | None = None,
     seed: int | None = None,
     card_data: bool = True,
@@ -470,7 +471,9 @@ def draft_view_df(draft: Draft) -> pl.DataFrame:
     Fields the model doesn't carry come out null; the view's pool ordering
     (counts) loses the model's pick-order pool.
     """
-    file_path = cache.data_file_path(draft.expansion, View.DRAFT, EventType.PREMIER)
+    file_path = cache.data_file_path(
+        draft.expansion, View.DRAFT, cache.premier_event_type(draft.expansion)
+    )
     if os.path.isfile(file_path):
         target_schema = pl.scan_parquet(file_path).collect_schema()
     else:

@@ -187,10 +187,29 @@ def info() -> None:
     status()
 
 
+PREMIER_DEFAULT_HELP = (
+    "Defaults to the set's Premier Draft data: PremierDraftCombined where "
+    "17Lands publishes it, otherwise PremierDraft."
+)
+
+
+def _event_type_or_premier(
+    set_code: str, event_type: EventType | None, on_disk: bool = False
+) -> EventType:
+    if event_type is not None:
+        return event_type
+    if not on_disk and (published := catalog.fetch().premier_event_type(set_code)):
+        return published
+    return cache.premier_event_type(set_code)
+
+
 @app.command()
 def add(
     set_code: str,
-    event_type: Annotated[EventType, typer.Argument()] = EventType.PREMIER,
+    event_type: Annotated[
+        EventType | None,
+        typer.Argument(help=PREMIER_DEFAULT_HELP, show_default=False),
+    ] = None,
     card_only: Annotated[
         bool,
         typer.Option(
@@ -200,6 +219,7 @@ def add(
     ] = False,
 ) -> None:
     """Download draft, game, and card files, skipping any already present."""
+    event_type = _event_type_or_premier(set_code, event_type, on_disk=card_only)
     if card_only:
         raise typer.Exit(
             _guard_card_file(external._add_card_only, set_code, event_type=event_type)
@@ -210,7 +230,10 @@ def add(
 @app.command()
 def refresh(
     set_code: str,
-    event_type: Annotated[EventType, typer.Argument()] = EventType.PREMIER,
+    event_type: Annotated[
+        EventType | None,
+        typer.Argument(help=PREMIER_DEFAULT_HELP, show_default=False),
+    ] = None,
     card_only: Annotated[
         bool,
         typer.Option(
@@ -220,6 +243,7 @@ def refresh(
     ] = False,
 ) -> None:
     """Re-download and overwrite existing files. Use sparingly."""
+    event_type = _event_type_or_premier(set_code, event_type, on_disk=card_only)
     if card_only:
         raise typer.Exit(
             _guard_card_file(
@@ -369,13 +393,17 @@ def check(
 @app.command()
 def cards(
     set_code: str,
-    event_type: Annotated[EventType, typer.Argument()] = EventType.PREMIER,
+    event_type: Annotated[
+        EventType | None,
+        typer.Argument(help=PREMIER_DEFAULT_HELP, show_default=False),
+    ] = None,
     rebuild: Annotated[
         bool,
         typer.Option("--rebuild", help="Regenerate from MTGJSON, discarding the file."),
     ] = False,
 ) -> None:
     """Check the card file against downloaded draft data, or rebuild it."""
+    event_type = _event_type_or_premier(set_code, event_type, on_disk=True)
     if rebuild:
         raise typer.Exit(
             _guard_card_file(

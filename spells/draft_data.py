@@ -542,9 +542,11 @@ EventTypeSpec = (
 
 
 def _event_type_cells(
-    event_type: EventTypeSpec, codes: list[str]
+    event_type: EventTypeSpec | None, codes: list[str]
 ) -> list[tuple[str, EventType]]:
-    if isinstance(event_type, dict):
+    if event_type is None:
+        per_code = {code: cache.premier_event_type(code) for code in codes}
+    elif isinstance(event_type, dict):
         if missing := [code for code in codes if code not in event_type]:
             raise ValueError(
                 f"No event type given for {', '.join(sorted(missing))}. Name "
@@ -628,7 +630,7 @@ def summon(
     write_cache: bool = True,
     card_context: pl.DataFrame | dict | None = None,
     set_context: pl.DataFrame | dict | None = None,
-    event_type: EventTypeSpec = EventType.PREMIER,
+    event_type: EventTypeSpec | None = None,
 ) -> pl.DataFrame:
     specs = get_specs()
 
@@ -786,7 +788,7 @@ def lazy_select(
     set_code: str,
     view: View,
     columns: list[str],
-    event_type: EventType = EventType.PREMIER,
+    event_type: EventType | None = None,
     filter_spec: dict | None = None,
     extensions: dict[str, ColSpec] | list[dict[str, ColSpec]] | None = None,
     card_context: dict | pl.DataFrame | None = None,
@@ -800,6 +802,8 @@ def lazy_select(
         for ext in extensions:
             specs.update(ext)
 
+    if event_type is None:
+        event_type = cache.premier_event_type(set_code)
     cell = (set_code, event_type)
     col_def_map = _hydrate_col_defs(
         set_code,

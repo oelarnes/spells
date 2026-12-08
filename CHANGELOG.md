@@ -31,6 +31,7 @@ The card file keeps its columns, with these differences:
 
 - `spells scryfall [--lang LANG|default] [--force]` updates the Scryfall cache. `--lang ja` keeps one language's printings from Scryfall's all-languages file.
 - `spells.scryfall.lookup(names, set_codes=(), prefer_oldest=False)` returns each name's preferred printing as Scryfall's JSON. `prefer_oldest=True` takes original printings instead of the newest, for cubes.
+- Premier Draft data published as `PremierDraftCombined` (Premier and Contender drafts together, from TRK on) is the default wherever spells defaults to a set's Premier data: `spells add`, `refresh` and `cards`, the download wizard, `summon`, `lazy_select` and the draft lookups. Each set uses whichever of `PremierDraftCombined` and `PremierDraft` it has. Passing `event_type="PremierDraft"` still reads exactly that dataset, and grouping by `event_type` separates Premier from Contender rows.
 - The set context now records `booster_sets`, the sets the draft booster pulls from, filled in by `spells add`.
 
 ### Fixed

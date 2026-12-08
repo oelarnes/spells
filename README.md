@@ -302,7 +302,7 @@ Run `spells` with no arguments for an overview of everything on disk — which s
 | `spells path [SET] [--kind]` | print a data path, for scripting |
 | `spells scryfall [--lang LANG\|default]` | update the local Scryfall card cache, downloading only when Scryfall has published newer data |
 
-`add` and `refresh` take `--card-only` to build or check the card file against draft data already on disk, without downloading. `remove` requires `--yes` when run unattended, so a script can never hang on a confirmation prompt.
+`EVENT_TYPE` defaults to the set's Premier Draft data: `PremierDraftCombined` where 17Lands publishes it, otherwise `PremierDraft`. `add` and `refresh` take `--card-only` to build or check the card file against draft data already on disk, without downloading. `remove` requires `--yes` when run unattended, so a script can never hang on a confirmation prompt.
 
 ### Card data
 
@@ -325,6 +325,7 @@ summon(
     extensions: dict[str, ColSpec] | None = None,
     card_context: pl.DataFrame | dict[str, dict[str, Any] | None = None,
     set_context: pl.DataFrame | dict[str, Any] | None = None,
+    event_type: EventType | str | list | dict | None = None,
     read_cache: bool = True,
     write_cache: bool = True,
     use_streaming: bool = True,
@@ -336,6 +337,8 @@ summon(
 
 - `set_code`: a set code or list of set codes among those that you have added using `spells add`.
 You can use "expansion" as a group_by to separate results from multiple sets, or you can aggregate them together.
+
+- `event_type`: which of each set's downloaded datasets to read, such as `"TradDraft"`, a list of them, or a dict naming one or more per set. By default, each set's Premier Draft data: `PremierDraftCombined` where 17Lands publishes Premier and Contender drafts together (TRK onward), otherwise `PremierDraft`. Group by `"event_type"` to separate Premier from Contender drafts within a combined dataset.
 
 - `columns`: a list of string or `ColName` values to select as non-grouped columns. Valid `ColTypes` are `PICK_SUM`, `NAME_SUM`, `GAME_SUM`, and `AGG`. Min/Max/Unique 
 aggregations of non-numeric (or numeric) data types are not supported. If `None`, use a set of columns modeled on the commonly used values on 17Lands.com/card_data.
