@@ -12,7 +12,7 @@ from spells.enums import ColName, EventType
 def event_types_by_set(inv: inventory.Inventory) -> dict[str, list[EventType]]:
     """Each downloaded set, mapped to the event types it actually has.
 
-    `event_type` takes whichever shape suits the question. Leave it out
+    `dataset_event_type` takes whichever shape suits the question. Leave it out
     entirely for each set's Premier draft data, pass a list to ask every set for the same
     ones, or pass a mapping like this one to give each set its own.
     """
@@ -36,7 +36,7 @@ def main() -> None:
         sorted(by_set),
         columns=[ColName.NUM_TAKEN, ColName.NUM_GAMES],
         group_by=[ColName.EXPANSION, ColName.DATASET_EVENT_TYPE],
-        event_type=by_set,
+        dataset_event_type=by_set,
     )
     print(df.sort([ColName.EXPANSION, ColName.DATASET_EVENT_TYPE]))
 

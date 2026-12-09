@@ -114,7 +114,7 @@ def test_summon_accepts_tuple_keyed_set_context(fake_trad_set):
         "TRD",
         ["num_taken"],
         group_by=["event_type"],
-        event_type=[EventType.PREMIER, EventType.TRADITIONAL],
+        dataset_event_type=[EventType.PREMIER, EventType.TRADITIONAL],
         set_context=set_ctx,
     )
     counts = dict(zip(df["event_type"].to_list(), df["num_taken"].to_list()))
@@ -127,5 +127,8 @@ def test_a_set_context_frame_must_have_one_row(fake_trad_set):
 
     with pytest.raises(AssertionError, match="Invalid set context"):
         summon(
-            "TRD", ["num_taken"], event_type=EventType.TRADITIONAL, set_context=frame
+            "TRD",
+            ["num_taken"],
+            dataset_event_type=EventType.TRADITIONAL,
+            set_context=frame,
         )

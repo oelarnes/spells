@@ -258,3 +258,35 @@ def test_a_context_keyed_by_event_type_still_works_for_single_queue_sets():
 
     resolved = _normalize_context_keys(frame, [("TST", PREMIER)])
     assert resolved[("TST", PREMIER)]["x"].to_list() == [1]
+
+
+# ---------------------------------------------------------------------------
+# The dataset argument: dataset_event_type=, formerly event_type=
+# ---------------------------------------------------------------------------
+
+
+def test_the_old_argument_name_still_reads_the_dataset_with_a_warning(combined_set):
+    with pytest.warns(FutureWarning, match="dataset_event_type"):
+        old = summon("CMB", ["num_taken"], event_type=COMBINED)
+
+    assert old.equals(summon("CMB", ["num_taken"], dataset_event_type=COMBINED))
+
+
+def test_both_argument_names_at_once_is_an_error(combined_set):
+    with pytest.raises(TypeError, match="deprecated name"):
+        summon("CMB", ["num_taken"], dataset_event_type=COMBINED, event_type=COMBINED)
+
+
+def test_asking_for_a_queue_as_a_dataset_points_to_filter_spec(combined_set):
+    with pytest.raises(ValueError, match="filter_spec"):
+        summon("CMB", ["num_taken"], dataset_event_type="ContenderDraft")
+
+
+def test_a_queue_is_kept_with_filter_spec(combined_set):
+    df = summon(
+        "CMB",
+        ["num_taken"],
+        group_by=["event_type"],
+        filter_spec={"event_type": "ContenderDraft"},
+    )
+    assert df.rows() == [("ContenderDraft", 1)]

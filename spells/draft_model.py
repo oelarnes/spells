@@ -29,7 +29,7 @@ from spells.cards import (
     refresh_stale_card_file,
     write_card_file,
 )
-from spells.draft_data import lazy_select
+from spells.draft_data import _dataset_event_type_arg, lazy_select
 from spells.enums import ColName, View, EventType
 
 DRAFT_DATA_TEMPLATE = "https://www.17lands.com/data/draft?draft_id={draft_id}"
@@ -369,10 +369,11 @@ def draft_from_public_data(
     set_code: str,
     draft_id: str | None = None,
     *,
-    event_type: EventType | None = None,
+    dataset_event_type: EventType | None = None,
     filter_spec: dict[str, Any] | None = None,
     seed: int | None = None,
     card_data: bool = True,
+    event_type: EventType | None = None,
 ) -> Draft:
     """Build a Draft from the local draft view (public 17lands dataset).
 
@@ -381,6 +382,9 @@ def draft_from_public_data(
     two-pass and streaming: first collect just the matching draft ids, then
     the ~45 rows of the chosen draft -- the full view is never materialized.
     """
+    dataset_event_type = _dataset_event_type_arg(
+        dataset_event_type, event_type, stacklevel=2
+    )
     lf = lazy_select(
         set_code=set_code,
         view=View.DRAFT,
@@ -391,13 +395,13 @@ def draft_from_public_data(
             ColName.PICK_NUMBER,
             ColName.PACK_CARD,
             ColName.PICK,
-            *([ColName.PICK_2] if event_type == EventType.PICK_TWO else []),
+            *([ColName.PICK_2] if dataset_event_type == EventType.PICK_TWO else []),
             ColName.POOL,
             *DRAFT_META_FIELDS,
             ColName.PICK_MAINDECK_RATE,
             ColName.PICK_SIDEBOARD_IN_RATE,
         ],
-        event_type=event_type,
+        dataset_event_type=dataset_event_type,
         filter_spec=filter_spec,
     )
 

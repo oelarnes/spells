@@ -553,6 +553,43 @@ EventTypeSpec = (
 )
 
 
+_QUEUES_ONLY_IN_COMBINED = {
+    queue: combined
+    for combined, queues in COMBINED_EVENT_TYPES.items()
+    for queue in queues
+    if queue not in set(EventType)
+}
+
+
+def _dataset_event_type_arg(
+    dataset_event_type: Any, event_type: Any, stacklevel: int
+) -> Any:
+    """Accept `event_type=`, the deprecated name of `dataset_event_type=`."""
+    if event_type is None:
+        return dataset_event_type
+    if dataset_event_type is not None:
+        raise TypeError(
+            "Pass dataset_event_type alone: event_type is its deprecated name."
+        )
+    warnings.warn(
+        "The `event_type=` argument is deprecated and will be removed in a "
+        "future release: pass `dataset_event_type=` instead. It chooses the "
+        "dataset to read, while the `event_type` column is each row's own queue.",
+        FutureWarning,
+        stacklevel=stacklevel + 1,
+    )
+    return event_type
+
+
+def _check_dataset_event_type(dataset_event_type: EventType | str) -> None:
+    if combined := _QUEUES_ONLY_IN_COMBINED.get(dataset_event_type):
+        raise ValueError(
+            f"{dataset_event_type} is published only inside {combined}. Read "
+            f"that dataset and keep its rows with "
+            f"filter_spec={{'event_type': '{dataset_event_type}'}}."
+        )
+
+
 def _event_type_cells(
     event_type: EventTypeSpec | None, codes: list[str]
 ) -> list[tuple[str, EventType]]:
@@ -574,6 +611,8 @@ def _event_type_cells(
         chosen = chosen if isinstance(chosen, list) else [chosen]
         if not chosen:
             raise ValueError(f"No event type given for {code}")
+        for et in chosen:
+            _check_dataset_event_type(et)
         cells.extend((code, et) for et in dict.fromkeys(chosen))
     return cells
 
@@ -654,8 +693,13 @@ def summon(
     write_cache: bool = True,
     card_context: pl.DataFrame | dict | None = None,
     set_context: pl.DataFrame | dict | None = None,
+    dataset_event_type: EventTypeSpec | None = None,
+    *,
     event_type: EventTypeSpec | None = None,
 ) -> pl.DataFrame:
+    dataset_event_type = _dataset_event_type_arg(
+        dataset_event_type, event_type, stacklevel=3
+    )
     specs = get_specs()
 
     if extensions is not None:
@@ -668,7 +712,7 @@ def summon(
 
     assert codes, "Please ask for at least one set"
 
-    cells = _event_type_cells(event_type, codes)
+    cells = _event_type_cells(dataset_event_type, codes)
     card_context_by_cell = _normalize_context_keys(card_context, cells)
     set_context_by_cell = _normalize_context_keys(set_context, cells)
 
@@ -738,7 +782,7 @@ def summon(
 @make_verbose()
 def card_ratings_view(
     set_code: str | list[str],
-    event_type: EventTypeSpec = EventType.PREMIER,
+    dataset_event_type: EventTypeSpec | None = None,
     player_cohort: str = "all",
     deck_colors: str | list[str] = "any",
     time_period: TimePeriod = TimePeriod.ALL_TIME,
@@ -746,6 +790,8 @@ def card_ratings_view(
     columns: list[str] | None = None,
     group_by: list[str] | None = None,
     extensions: dict[str, ColSpec] | list[dict[str, ColSpec]] | None = None,
+    *,
+    event_type: EventTypeSpec | None = None,
 ) -> pl.DataFrame:
     """
     Fetch pre-aggregated card ratings from 17Lands and apply custom aggs. The
@@ -761,6 +807,11 @@ def card_ratings_view(
     cached yet. `CacheUsage.NONE` (the default) means today: cached if
     present, live otherwise.
     """
+    dataset_event_type = _dataset_event_type_arg(
+        dataset_event_type, event_type, stacklevel=3
+    )
+    if dataset_event_type is None:
+        dataset_event_type = EventType.PREMIER
     specs = get_specs()
 
     if extensions is not None:
@@ -773,7 +824,7 @@ def card_ratings_view(
 
     assert codes, "Please ask for at least one set"
 
-    cells = _event_type_cells(event_type, codes)
+    cells = _event_type_cells(dataset_event_type, codes)
 
     m = None
 
@@ -812,12 +863,15 @@ def lazy_select(
     set_code: str,
     view: View,
     columns: list[str],
-    event_type: EventType | None = None,
+    dataset_event_type: EventType | None = None,
     filter_spec: dict | None = None,
     extensions: dict[str, ColSpec] | list[dict[str, ColSpec]] | None = None,
     card_context: dict | pl.DataFrame | None = None,
     set_context: dict | pl.DataFrame | None = None,
+    *,
+    event_type: EventType | None = None,
 ) -> pl.LazyFrame:
+    event_type = _dataset_event_type_arg(dataset_event_type, event_type, stacklevel=2)
     specs = get_specs()
 
     if extensions is not None:
@@ -828,6 +882,7 @@ def lazy_select(
 
     if event_type is None:
         event_type = cache.premier_event_type(set_code)
+    _check_dataset_event_type(event_type)
     cell = (set_code, event_type)
     col_def_map = _hydrate_col_defs(
         set_code,

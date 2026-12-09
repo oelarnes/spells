@@ -158,7 +158,7 @@ def test_event_type_column_reflects_requested_event_type(fake_ratings_file):
     )
     trad = card_ratings_view(
         FAKE_SET,
-        event_type=EventType.TRADITIONAL,
+        dataset_event_type=EventType.TRADITIONAL,
         columns=["num_gih"],
         group_by=["name", "event_type"],
         cache_usage=FAKE_AS_OF,
@@ -171,7 +171,7 @@ def test_cache_usage_broadcasts_across_event_types(fake_ratings_file):
     # A single cache_usage date, requested against both event types in one call.
     result = card_ratings_view(
         FAKE_SET,
-        event_type=[EventType.PREMIER, EventType.TRADITIONAL],
+        dataset_event_type=[EventType.PREMIER, EventType.TRADITIONAL],
         columns=["num_gih"],
         group_by=["name", "event_type"],
         cache_usage=FAKE_AS_OF,
@@ -361,7 +361,7 @@ def test_non_enum_event_type_and_time_period(fake_ratings_file):
 
     result = card_ratings_view(
         FAKE_SET,
-        event_type="FutureDraft",
+        dataset_event_type="FutureDraft",
         time_period="SOME_PERIOD",
         columns=["num_gih"],
         group_by=["name", "event_type"],
@@ -450,4 +450,16 @@ def test_dataset_event_type_names_the_requested_dataset(fake_ratings_file):
         group_by=["dataset_event_type"],
         cache_usage=FAKE_AS_OF,
     )
+    assert result["dataset_event_type"].to_list() == [EventType.PREMIER]
+
+
+def test_the_old_dataset_argument_name_warns(fake_ratings_file):
+    with pytest.warns(FutureWarning, match="dataset_event_type"):
+        result = card_ratings_view(
+            FAKE_SET,
+            columns=["num_gih"],
+            group_by=["dataset_event_type"],
+            cache_usage=FAKE_AS_OF,
+            event_type=EventType.PREMIER,
+        )
     assert result["dataset_event_type"].to_list() == [EventType.PREMIER]
