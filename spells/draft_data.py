@@ -24,7 +24,14 @@ import spells.filter as spells_filter
 from spells import manifest
 from spells.columns import ColDef, ColSpec, get_specs
 from spells.cards import names_from_parquet, refresh_stale_card_file, write_card_file
-from spells.enums import View, ColName, ColType, EventType, TimePeriod
+from spells.enums import (
+    COMBINED_EVENT_TYPES,
+    View,
+    ColName,
+    ColType,
+    EventType,
+    TimePeriod,
+)
 from spells.log import make_verbose
 from spells.card_data_files import base_ratings_df, CacheUsage
 
@@ -260,7 +267,7 @@ def _get_set_context(
             context.update(context_df.to_dicts()[0])
 
     if isinstance(set_context, pl.DataFrame):
-        assert len(set_context != 1), "Invalid set context provided"
+        assert len(set_context) == 1, "Invalid set context provided"
         context.update(set_context.to_dicts()[0])
     elif isinstance(set_context, dict):
         context.update(set_context)
@@ -433,6 +440,12 @@ def _pick_events(
     return pl.concat([first.drop(ColName.PICK_2), second], how="vertical_relaxed")
 
 
+def _scan_dataset(set_code: str, view: View, event_type: EventType) -> pl.LazyFrame:
+    return pl.scan_parquet(
+        cache.data_file_path(set_code, view, event_type)
+    ).with_columns(pl.lit(str(event_type)).alias(ColName.DATASET_EVENT_TYPE))
+
+
 def _base_agg_df(
     set_code: str,
     m: manifest.Manifest,
@@ -448,8 +461,7 @@ def _base_agg_df(
     for view, cols_for_view in m.view_cols.items():
         if view == View.CARD:
             continue
-        df_path = cache.data_file_path(set_code, view, event_type)
-        raw_df = pl.scan_parquet(df_path)
+        raw_df = _scan_dataset(set_code, view, event_type)
 
         sum_cols = tuple(
             c
@@ -579,7 +591,19 @@ def _normalize_context_keys(
             cell_df = context
             if ColName.EXPANSION in cell_df.columns:
                 cell_df = cell_df.filter(pl.col(ColName.EXPANSION) == code)
-            if ColName.EVENT_TYPE in cell_df.columns:
+            if ColName.DATASET_EVENT_TYPE in cell_df.columns:
+                cell_df = cell_df.filter(
+                    pl.col(ColName.DATASET_EVENT_TYPE) == event_type
+                )
+            elif ColName.EVENT_TYPE in cell_df.columns:
+                if event_type in COMBINED_EVENT_TYPES:
+                    raise ValueError(
+                        f"{code} {event_type} rows carry their own queue as "
+                        f"event_type ({', '.join(COMBINED_EVENT_TYPES[event_type])}), "
+                        "so a context frame can't be matched on it. Key the frame "
+                        "by dataset_event_type instead, e.g. by including it in "
+                        "the group_by that built it."
+                    )
                 cell_df = cell_df.filter(pl.col(ColName.EVENT_TYPE) == event_type)
             result[(code, event_type)] = cell_df
         return result
@@ -813,8 +837,9 @@ def lazy_select(
         event_type,
     )
 
-    df_path = cache.data_file_path(set_code, view, event_type)
-    base_view_df = pl.scan_parquet(df_path).with_columns(_pick_ordinal_col(1))
+    base_view_df = _scan_dataset(set_code, view, event_type).with_columns(
+        _pick_ordinal_col(1)
+    )
 
     select_cols = frozenset(columns)
 

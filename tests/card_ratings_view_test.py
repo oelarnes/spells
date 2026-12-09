@@ -441,3 +441,13 @@ def test_warns_once_per_process(fake_ratings_file, fake_download, unwarned, capl
             )
 
     assert caplog.text.count("usage_guidelines") == 1
+
+
+def test_dataset_event_type_names_the_requested_dataset(fake_ratings_file):
+    result = card_ratings_view(
+        FAKE_SET,
+        columns=["num_gih"],
+        group_by=["dataset_event_type"],
+        cache_usage=FAKE_AS_OF,
+    )
+    assert result["dataset_event_type"].to_list() == [EventType.PREMIER]

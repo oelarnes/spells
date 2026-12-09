@@ -1,20 +1,23 @@
 """
-Tests for defaulting to a set's Premier Draft data.
+Tests for combined datasets.
 
 From TRK on, 17Lands publishes Premier and Contender drafts together as
 PremierDraftCombined and no longer publishes a PremierDraft dataset for the
-set, so "the set's Premier data" can be either event type.
+set, so "the set's Premier data" can be either event type. A combined
+dataset's rows keep the queue they were played in as `event_type`, so the
+dataset itself is named by `dataset_event_type`.
 """
 
 import datetime
 import pathlib
 
+import polars as pl
 import pytest
 from typer.testing import CliRunner
 
-from spells import cache, catalog, cli, external, inventory, wizard
+from spells import cache, catalog, cli, external, inventory, summon, wizard
 from spells.catalog import Catalog, Dataset
-from spells.draft_data import _event_type_cells
+from spells.draft_data import _event_type_cells, _normalize_context_keys
 from spells.enums import EventType
 
 PREMIER = EventType.PREMIER
@@ -183,3 +186,75 @@ def test_a_first_run_ticks_combined_premier(cat):
         ("NEW", COMBINED),
         ("TST", PREMIER),
     ]
+
+
+# ---------------------------------------------------------------------------
+# dataset_event_type: the dataset a row was read from, apart from its queue
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def combined_set(data_home):
+    """CMB published as PremierDraftCombined: one Premier and one Contender pick."""
+    from tests.conftest import _make_draft_row, _write_set_parquets
+
+    rows = [
+        _make_draft_row("CMB", "p001", 0, 0, "Aether Sprite"),
+        _make_draft_row(
+            "CMB", "c001", 0, 0, "Blazing Howl", event_type="ContenderDraft"
+        ),
+    ]
+    _write_set_parquets(data_home / "external", "CMB", rows, event_type=COMBINED)
+    return data_home
+
+
+def test_rows_keep_their_queue_and_name_their_dataset(combined_set):
+    df = summon("CMB", ["num_taken"], group_by=["dataset_event_type", "event_type"])
+
+    assert df.rows() == [
+        ("PremierDraftCombined", "ContenderDraft", 1),
+        ("PremierDraftCombined", "PremierDraft", 1),
+    ]
+
+
+def test_a_context_frame_keyed_by_dataset_reaches_a_combined_set(combined_set):
+    frame = pl.DataFrame(
+        {
+            "expansion": ["CMB"],
+            "dataset_event_type": ["PremierDraftCombined"],
+            "release_date": [datetime.date(2025, 12, 31)],
+            "picks_per_pack": [14],
+        }
+    )
+
+    df = summon("CMB", ["num_taken"], group_by=["format_day"], set_context=frame)
+    assert df.rows() == [(2, 2)]
+
+
+def test_a_context_keyed_by_queue_is_refused_for_a_combined_set():
+    frame = pl.DataFrame(
+        {"event_type": ["PremierDraft", "ContenderDraft"], "x": [1, 2]}
+    )
+
+    with pytest.raises(ValueError, match="dataset_event_type"):
+        _normalize_context_keys(frame, [("CMB", COMBINED)])
+
+
+def test_dataset_event_type_wins_over_event_type_in_a_context_frame():
+    frame = pl.DataFrame(
+        {
+            "dataset_event_type": ["PremierDraftCombined"] * 2,
+            "event_type": ["PremierDraft", "ContenderDraft"],
+            "x": [1, 2],
+        }
+    )
+
+    resolved = _normalize_context_keys(frame, [("CMB", COMBINED)])
+    assert resolved[("CMB", COMBINED)]["x"].to_list() == [1, 2]
+
+
+def test_a_context_keyed_by_event_type_still_works_for_single_queue_sets():
+    frame = pl.DataFrame({"event_type": ["PremierDraft", "TradDraft"], "x": [1, 2]})
+
+    resolved = _normalize_context_keys(frame, [("TST", PREMIER)])
+    assert resolved[("TST", PREMIER)]["x"].to_list() == [1]

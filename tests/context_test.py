@@ -7,6 +7,7 @@ keyed by every (set_code, event_type) cell the caller is about to process.
 """
 
 import polars as pl
+import pytest
 
 from spells import summon
 from spells.draft_data import _normalize_context_keys
@@ -119,3 +120,12 @@ def test_summon_accepts_tuple_keyed_set_context(fake_trad_set):
     counts = dict(zip(df["event_type"].to_list(), df["num_taken"].to_list()))
     assert counts["PremierDraft"] == 2
     assert counts["TradDraft"] == 3
+
+
+def test_a_set_context_frame_must_have_one_row(fake_trad_set):
+    frame = pl.DataFrame({"picks_per_pack": [14, 15]})
+
+    with pytest.raises(AssertionError, match="Invalid set context"):
+        summon(
+            "TRD", ["num_taken"], event_type=EventType.TRADITIONAL, set_context=frame
+        )

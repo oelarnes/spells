@@ -28,6 +28,13 @@ class EventType(StrEnum):
     PICK_TWO = "PickTwoDraft"
 
 
+# Datasets that publish several queues together. Their rows keep the queue they
+# were played in as `event_type`; `dataset_event_type` names the dataset.
+COMBINED_EVENT_TYPES = {
+    EventType.PREMIER_COMBINED: ("PremierDraft", "ContenderDraft"),
+}
+
+
 class TimePeriod(StrEnum):
     ALL_TIME = "ALL_TIME"
     ALL_EXCEPT_FIRST_WEEK = "ALL_EXCEPT_FIRST_WEEK"
@@ -53,6 +60,7 @@ class ColName(StrEnum):
     NAME = "name"  # special column for card name index
     EXPANSION = "expansion"
     EVENT_TYPE = "event_type"
+    DATASET_EVENT_TYPE = "dataset_event_type"
     DRAFT_ID = "draft_id"
     DRAFT_TIME = "draft_time"  # modified, cast to time
     DRAFT_DATE = "draft_date"
