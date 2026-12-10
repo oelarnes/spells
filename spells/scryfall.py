@@ -26,7 +26,7 @@ ALL_CARDS = "all_cards"
 KEEP = object()
 
 # the cache's table layout; a cache built with another one is rebuilt on sync
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 SCHEMA = """
 create table printings (
@@ -40,6 +40,7 @@ create table printings (
 );
 create table face_names (id text not null, name text not null);
 -- names a printing carries other than its card's, such as OM1's Arena names
+-- and Secret Lair flavor names
 create table printed_names (id text not null, name text not null);
 create table meta (key text primary key, value text);
 """
@@ -116,11 +117,7 @@ def _build(gz_path: str, path: str, lang: str | None, meta_values: dict) -> int:
             )
             db.executemany(
                 "insert into printed_names values (?, ?)",
-                [
-                    (card["id"], printed)
-                    for printed in {part.get("printed_name") for part in [card, *faces]}
-                    - {None}
-                ],
+                [(card["id"], alias) for alias in _aliases(card)],
             )
             count += 1
         db.executescript(INDEXES)
@@ -282,15 +279,16 @@ def lookup(
     them comes from whichever printing ranks best across the whole cache: the
     newest, which carries the current text, or with `prefer_oldest` the
     original printing, as a cube wants.
-    A name no card has may be a printing's own printed name (OM1 prints its
-    Arena names on the cards they stand in for). Names that still match
-    nothing are tried by spelling, unless `respell` is off. Names the cache
-    doesn't have are left out.
+    A name no card has may be one printed on a card in place of its own, such
+    as OM1's Arena names or a Secret Lair flavor name; it stands for that card,
+    whose printings are ranked the same way. Names that still match nothing
+    are tried by spelling, unless `respell` is off. Names the cache doesn't
+    have are left out.
     """
     wanted = set(names)
     preferred_sets = [code.lower() for code in set_codes]
     candidates: dict[str, list[dict]] = {}
-    by_printed_name: dict[str, list[dict]] = {}
+    by_alias: dict[str, set[str]] = {}
     with closing(connect()) as db:
         ordered = sorted(wanted)
         for start in range(0, len(ordered), 500):
@@ -313,15 +311,8 @@ def lookup(
                 names_of_card = {seventeen_lands_name(card), card["name"]}
                 for key in names_of_card & wanted:
                     candidates.setdefault(key, []).append(card)
-                printed = {
-                    part.get("printed_name")
-                    for part in [card, *card.get("card_faces", [])]
-                }
-                for key in (printed - names_of_card) & wanted:
-                    by_printed_name.setdefault(key, []).append(card)
-    # a real card's name is never taken by another card's printed name
-    for name, printings in by_printed_name.items():
-        candidates.setdefault(name, printings)
+                for key in (_aliases(card) - names_of_card) & wanted:
+                    by_alias.setdefault(key, set()).add(seventeen_lands_name(card))
 
     found = {
         name: min(
@@ -329,6 +320,27 @@ def lookup(
         )
         for name, printings in candidates.items()
     }
+    # a real card's name is never taken by another card's alias
+    aliases = {}
+    for alias, real in by_alias.items():
+        if alias in found:
+            continue
+        if len(real) > 1:
+            console.note(f"{alias!r} could be any of {sorted(real)}; left unmatched")
+            continue
+        aliases[alias] = real.pop()
+    if aliases:
+        printings = lookup(
+            set(aliases.values()),
+            preferred_sets,
+            respell=False,
+            prefer_oldest=prefer_oldest,
+        )
+        found |= {
+            alias: printings[real]
+            for alias, real in aliases.items()
+            if real in printings
+        }
     if respell and (unmatched := wanted - found.keys()):
         found |= _respelled(unmatched, preferred_sets, prefer_oldest)
     return found
@@ -353,13 +365,24 @@ def printings_at(keys: Iterable[tuple[str, str]]) -> dict[tuple[str, str], dict]
     return found
 
 
+def _aliases(card: dict) -> set[str]:
+    """Names printed on a card in place of its own: a printed name (OM1's Arena
+    names, or the card's name in another language) or a flavor name."""
+    return {
+        part[field]
+        for part in [card, *card.get("card_faces", [])]
+        for field in ("printed_name", "flavor_name")
+        if part.get(field)
+    }
+
+
 def names_of(card: dict) -> set[str]:
-    """Every name a printing answers to: its own, its faces' and any printed on it."""
-    parts = [card, *card.get("card_faces", [])]
+    """Every name a printing answers to: its own, its faces' and its aliases."""
+    faces = card.get("card_faces", [])
     return (
         {card["name"], seventeen_lands_name(card)}
-        | {part["name"] for part in parts if "name" in part}
-        | {part["printed_name"] for part in parts if part.get("printed_name")}
+        | {face["name"] for face in faces if "name" in face}
+        | _aliases(card)
     )
 
 
@@ -417,13 +440,13 @@ def _respelled(
                 matches[name] = hits.pop()
                 break
             if len(hits) > 1:
-                console.info(f"{name!r} could be any of {sorted(hits)}; left unmatched")
+                console.note(f"{name!r} could be any of {sorted(hits)}; left unmatched")
                 break
     if not matches:
         return {}
 
-    console.info(f"Matched {len(matches)} names by spelling:")
-    console.detail(", ".join(f"{name} → {real}" for name, real in matches.items()))
+    console.note(f"Matched {len(matches)} names by spelling:")
+    console.note_detail(", ".join(f"{name} → {real}" for name, real in matches.items()))
     printings = lookup(
         set(matches.values()),
         preferred_sets,

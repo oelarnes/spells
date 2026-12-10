@@ -2,6 +2,15 @@
 
 Earlier releases are listed on the [GitHub releases page](https://github.com/oelarnes/spells/releases).
 
+## 0.21.1 — flavor names
+
+### Changed
+
+- **Flavor names find their card.** A Secret Lair or Universes Within flavor name ("Rodents of Unusual Size") now finds its card (Pack Rat), as printed names (OM1's Arena names) already did.
+- **An alias stands for its card, not just the printing that carries it.** Its printing is chosen like any other name's, so `prefer_oldest=True` gives Pack Rat's original RTR printing, and preferring OM1 still gives the OM1 printing. An alias that two cards carry is left unmatched.
+- **Lookup notes go to stderr.** `card_table` and `lookup` notes (unmatched entries, spelling matches) no longer mix into output a script pipes to a file.
+- The Scryfall cache is rebuilt on the next `spells scryfall`, `add` or `refresh` to index flavor names. Until every environment sharing a data home is on 0.21.1, an older spells rebuilds it back when it syncs.
+
 ## 0.21.0 — card lists
 
 ### Added

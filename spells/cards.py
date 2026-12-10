@@ -369,8 +369,8 @@ def _resolve(
         found[index] = card
 
     if notes:
-        console.info(f"{len(notes)} cards not matched as listed:")
-        console.detail("; ".join(notes))
+        console.note(f"{len(notes)} cards not matched as listed:")
+        console.note_detail("; ".join(notes))
     return found
 
 
