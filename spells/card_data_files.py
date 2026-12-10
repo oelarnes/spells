@@ -213,6 +213,7 @@ def deck_color_df(
             [
                 pl.lit(set_code).alias(ColName.EXPANSION),
                 pl.lit(event_type).alias(ColName.EVENT_TYPE),
+                pl.lit(event_type).alias(ColName.DATASET_EVENT_TYPE),
                 (pl.lit("Top") if player_cohort == "top" else pl.lit(None))
                 .alias(ColName.PLAYER_COHORT)
                 .cast(pl.String),
@@ -303,6 +304,7 @@ def base_ratings_df(
                 [
                     pl.lit(set_code).alias(ColName.EXPANSION),
                     pl.lit(event_type).alias(ColName.EVENT_TYPE),
+                    pl.lit(event_type).alias(ColName.DATASET_EVENT_TYPE),
                     (pl.lit("Top") if player_cohort == "top" else pl.lit(None))
                     .alias(ColName.PLAYER_COHORT)
                     .cast(pl.String),
@@ -322,6 +324,7 @@ def base_ratings_df(
 
     attr_cols = [
         ColName.EVENT_TYPE,
+        ColName.DATASET_EVENT_TYPE,
         ColName.PLAYER_COHORT,
         ColName.COLOR,
         ColName.RARITY,

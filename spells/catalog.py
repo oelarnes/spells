@@ -86,6 +86,14 @@ class Catalog:
                 return dataset
         return None
 
+    def premier_event_type(self, expansion: str) -> EventType | None:
+        """The event type 17Lands publishes the set's Premier Draft data under."""
+        for event_type in (EventType.PREMIER_COMBINED, EventType.PREMIER):
+            dataset = self.get(expansion, event_type)
+            if dataset and dataset.draft_url:
+                return event_type
+        return None
+
     def is_addable(self, expansion: str) -> bool:
         """Whether any event type spells models has draft data published."""
         return any(

@@ -31,8 +31,16 @@ The card file keeps its columns, with these differences:
 
 - `spells scryfall [--lang LANG|default] [--force]` updates the Scryfall cache. `--lang ja` keeps one language's printings from Scryfall's all-languages file.
 - `spells.scryfall.lookup(names, set_codes=(), prefer_oldest=False)` returns each name's preferred printing as Scryfall's JSON. `prefer_oldest=True` takes original printings instead of the newest, for cubes.
+- Premier Draft data published as `PremierDraftCombined` (Premier and Contender drafts together, from TRK on) is the default wherever spells defaults to a set's Premier data: `spells add`, `refresh` and `cards`, the download wizard, `summon`, `lazy_select` and the draft lookups. Each set uses whichever of `PremierDraftCombined` and `PremierDraft` it has. Passing `dataset_event_type="PremierDraft"` still reads exactly that dataset.
+- A new `dataset_event_type` column names the dataset each row was read from (`PremierDraftCombined`), in `summon`, `lazy_select` and `card_ratings_view`. A row's `event_type` stays the queue 17Lands recorded (`PremierDraft` or `ContenderDraft`), so for combined datasets the two differ. `card_context` and `set_context` DataFrames are matched on `dataset_event_type` when they have it. A frame keyed only by `event_type` can't be matched to a combined dataset and now raises an error saying so; build it with `dataset_event_type` in its `group_by` instead.
 - The set context now records `booster_sets`, the sets the draft booster pulls from, filled in by `spells add`.
 
+### Deprecated
+
+- The `event_type=` argument of `summon`, `card_ratings_view`, `lazy_select` and `draft_from_public_data` is now `dataset_event_type=`, matching the column of the same name: it chooses which dataset to read, while the `event_type` column is each row's queue. `event_type=` still works and gives a `FutureWarning`; it will be removed in a later release. Passing a queue that exists only inside a combined dataset (`dataset_event_type="ContenderDraft"`) raises an error pointing to `filter_spec={"event_type": "ContenderDraft"}`.
+
 ### Fixed
+
+- A `set_context` DataFrame with more than one row was accepted, and only its first row was used. It now raises an error.
 
 - Cached aggregates went stale when a card other than the set's first changed attributes: a per-card column's cache key covered only the first card. It now covers all of them.

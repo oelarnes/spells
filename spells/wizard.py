@@ -182,7 +182,7 @@ def candidates(
                     (expansion, dataset.event_type),
                     (
                         "new set" if started else "available",
-                        started and dataset.event_type == EventType.PREMIER,
+                        started and dataset.event_type in cache.PREMIER_EVENT_TYPES,
                     ),
                 )
 
@@ -208,7 +208,7 @@ def _first_run_defaults(offered: list[Candidate]) -> list[Candidate]:
     newest = list(dict.fromkeys(c.expansion for c in offered))[:FIRST_RUN_SETS]
     return [
         replace(c, wanted=True)
-        if c.expansion in newest and c.event_type == EventType.PREMIER
+        if c.expansion in newest and c.event_type in cache.PREMIER_EVENT_TYPES
         else c
         for c in offered
     ]
