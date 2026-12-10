@@ -308,7 +308,7 @@ Run `spells` with no arguments for an overview of everything on disk — which s
 
 Card attributes come from a local copy of Scryfall's bulk card data, kept under `<data home>/scryfall/` (about 720 MB). `spells add` and `refresh` update it when Scryfall has published something newer, and `spells scryfall` does so on its own. Each set's card file is a cache of that data: it records which Scryfall data built it and is rebuilt the next time it's read after the Scryfall copy changes. Without a Scryfall copy, existing card files are used as they are.
 
-Each card comes from the draft set's printing if there is one, then from the sets the draft booster pulls from (per MTGJSON), preferring English and the regular printing over showcase, borderless and promo versions. Names 17Lands spells differently from Scryfall are matched by spelling, and a name printed on a card other than its own (Through the Omenpaths' Arena names) matches the printing it's printed on. `spells.scryfall.lookup(names, set_codes, prefer_oldest=False)` exposes the same lookup; `prefer_oldest=True` takes a card's original printing rather than its newest. See the [changelog](CHANGELOG.md) for what changed in 0.20.0.
+Each card comes from the draft set's printing if there is one, then from the sets the draft booster pulls from (per MTGJSON), preferring English and the regular printing over showcase, borderless and promo versions. Names 17Lands spells differently from Scryfall are matched by spelling, and a name printed on a card other than its own (Through the Omenpaths' Arena names) matches the printing it's printed on. `spells.scryfall.lookup(names, set_codes, prefer_oldest=False)` exposes the same lookup; `prefer_oldest=True` takes a card's original printing rather than its newest. The `oracle_name` attribute records the card's name in the Oracle reference, so `group_by=["oracle_name"]` puts a card's data under one row however each set spells it, such as OM1's Arena names alongside the Spider-Man cards they stand in for. See the [changelog](CHANGELOG.md) for what changed in 0.20.0.
 
 ## API
 
@@ -506,6 +506,8 @@ A table of all included columns. Columns can be referenced by enum or by string 
 | `IS_DFC` | `"is_dfc"` | `CARD` | `CARD_ATTR` | Includes split cards | Boolean |
 | `ORACLE_TEXT` | `"oracle_text"` | `CARD` | `CARD_ATTR` | | String |
 | `CARD_JSON` | `"card_json"` | `CARD` | `CARD_ATTR` | The Scryfall card object for the chosen printing (MTGJSON's entry in card files built before 0.20) | String |
+| `ORACLE_NAME` | `"oracle_name"` | `CARD` | `CARD_ATTR` | The card's name in the Oracle reference (front face for multi-face cards other than split cards), where `NAME` is 17Lands' spelling. Differs for Through the Omenpaths' Arena names and misspelled names; a card spells can't find keeps its `NAME` | String |
+| `ORACLE_ID` | `"oracle_id"` | `CARD` | `CARD_ATTR` | Scryfall's identifier for the card, shared by every printing and spelling of it; null for a card spells can't find | String |
 | `PICKED_MATCH_WR` | `"picked_match_wr"` | | `AGG` | `EVENT_MATCH_WINS` / `EVENT_MATCHES` | Float |
 | `TROPHY_RATE` | `"trophy_rate"` | | `AGG` || Float |
 | `GAME_WR` | `"game_wr"` | | `AGG` | `NUM_WON` / `NUM_GAMES` | Float |
