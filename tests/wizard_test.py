@@ -786,3 +786,13 @@ def test_showing_status_on_an_empty_home_explains_itself(
 ):
     wizard.show_status(inventory.scan(), cat, [])
     assert "No 17Lands data yet" in capsys.readouterr().out
+
+
+def test_menu_offers_to_remove_premier_data_superseded_by_combined(
+    data_home, no_network, cat
+):
+    write_set(data_home, "TST")
+    write_set(data_home, "TST", event_type=EventType.PREMIER_COMBINED)
+
+    inv = inventory.scan()
+    assert "repair" in [a.key for a in wizard._menu(inv, cat, wizard._check(inv, cat))]
