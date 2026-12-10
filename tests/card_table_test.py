@@ -236,3 +236,23 @@ def test_an_early_sets_alternate_arts_are_regular_printings_in_order(cache_of): 
     assert numbers(scryfall.lookup(["Factory"], prefer_oldest=True)) == {
         "Factory": "atq#80a"
     }
+
+
+def test_a_physical_card_in_any_treatment_beats_a_digital_only_one(cache_of):  # noqa: F811
+    cache_of(
+        [
+            printing("Spidey", "om1", "1", released_at="2025-09-23", digital=True),
+            printing(
+                "Spidey",
+                "spm",
+                "14",
+                released_at="2025-09-26",
+                border_color="borderless",
+                frame_effects=["inverted"],
+            ),
+        ]
+    )
+    assert numbers(scryfall.lookup(["Spidey"], prefer_oldest=True)) == {
+        "Spidey": "spm#14"
+    }
+    assert numbers(scryfall.lookup(["Spidey"], ["om1"])) == {"Spidey": "om1#1"}

@@ -249,20 +249,21 @@ def _is_variant(card: dict) -> bool:
 
 
 def _preference(card: dict, set_codes: Sequence[str], oldest: bool = False) -> tuple:
-    """Sort key: the first set listed, then English, then the regular printing
-    over showcase, borderless and promo treatments, then a scanned image over a
-    placeholder, then a playable set's printing over a Secret Lair or other
-    product's, then paper over digital-only, then the newest printing
-    (or the oldest) and, within a set, the lowest collector number, 80a before 80b."""
+    """Sort key: the first set listed, then English, then a physical card over
+    a digital-only one, then the regular printing over showcase, borderless
+    and promo treatments, then a scanned image over a placeholder, then a
+    playable set's printing over a Secret Lair or other product's, then the
+    newest printing (or the oldest) and, within a set, the lowest collector
+    number, 80a before 80b."""
     set_code = card["set"].lower()
     number = re.match(r"(\d+)(.*)", card["collector_number"])
     return (
         set_codes.index(set_code) if set_code in set_codes else len(set_codes),
         card["lang"] != "en",
+        card.get("digital", False),
         _is_variant(card),
         card.get("image_status", "missing") in UNSCANNED,
         card.get("set_type") not in DRAFT_SET_TYPES,
-        card.get("digital", False),
         (1 if oldest else -1) * dt.date.fromisoformat(card["released_at"]).toordinal(),
         (int(number[1]), number[2]) if number else (float("inf"), ""),
     )

@@ -310,7 +310,7 @@ Card attributes come from a local copy of Scryfall's bulk card data, kept under 
 
 Each card comes from the draft set's printing if there is one, then from the sets the draft booster pulls from (per MTGJSON), preferring English and the regular printing over showcase, borderless and promo versions. Names 17Lands spells differently from Scryfall are matched by spelling, and a name printed on a card other than its own (Through the Omenpaths' Arena names) matches the printing it's printed on. `spells.scryfall.lookup(names, set_codes, prefer_oldest=False)` exposes the same lookup; `prefer_oldest=True` takes a card's original printing rather than its newest. The `oracle_name` attribute records the card's name in the Oracle reference, so `group_by=["oracle_name"]` puts a card's data under one row however each set spells it, such as OM1's Arena names alongside the Spider-Man cards they stand in for. See the [changelog](CHANGELOG.md) for what changed in 0.20.0.
 
-Where printings tie, a playable set's printing (an expansion, core, masters, Commander or similar set) beats a Secret Lair, bonus sheet or other collector product's, and paper beats digital-only.
+Where printings tie, a playable set's printing (an expansion, core, masters, Commander or similar set) beats a Secret Lair, bonus sheet or other collector product's. Outside the preferred sets, a physical card in any treatment beats a digital-only one.
 
 #### Card lists
 

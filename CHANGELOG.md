@@ -12,7 +12,7 @@ Earlier releases are listed on the [GitHub releases page](https://github.com/oel
 
 ### Changed
 
-- **Printing choice:** among otherwise equal printings, a playable set's (expansion, core, masters, draft innovation, Commander, Planechase, starter, Un-set) now beats a Secret Lair, bonus sheet or other product's, and paper beats digital-only. An early set's alternate arts (`80a`, `80b`) count as regular printings, in collector-number order. Draft sets' card files keep the printings they had; a card outside the draft and booster sets can move to a playable set's printing.
+- **Printing choice:** among otherwise equal printings, a playable set's (expansion, core, masters, draft innovation, Commander, Planechase, starter, Un-set) now beats a Secret Lair, bonus sheet or other product's. Outside the preferred sets, a physical card beats a digital-only one, ahead of every treatment rule, so a card whose only paper printing is borderless (SPM's Spectacular Spider-Man) beats its MTGO-only OM1 printing. An early set's alternate arts (`80a`, `80b`) count as regular printings, in collector-number order. Draft sets' card files keep the printings they had; a card outside the draft and booster sets can move to a playable set's printing.
 
 ## 0.20.0 — card data from Scryfall
 
