@@ -259,3 +259,54 @@ def test_remove_event_type_reports_an_event_type_it_does_not_have(
 
     assert external._remove_event_type("TST", EventType.TRADITIONAL) == 1
     assert d.exists()  # nothing touched
+
+
+@pytest.fixture()
+def set_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPELLS_DATA_HOME", str(tmp_path))
+    d = tmp_path / "external" / "TST"
+    d.mkdir(parents=True)
+    (d / "TST_card.parquet").write_bytes(b"x")
+    return d
+
+
+def _hold(set_dir, event_type):
+    for view in ("draft", "game", "context"):
+        (set_dir / f"TST_{event_type}_{view}.parquet").write_bytes(b"x")
+
+
+def _held(set_dir):
+    return sorted(p.name for p in set_dir.iterdir())
+
+
+def test_adding_combined_premier_drops_the_plain_premier_dataset(record_io, set_dir):
+    _hold(set_dir, EventType.PREMIER)
+    _hold(set_dir, EventType.PREMIER_COMBINED)
+
+    external._add("TST", event_type=EventType.PREMIER_COMBINED)
+
+    assert _held(set_dir) == [
+        "TST_PremierDraftCombined_context.parquet",
+        "TST_PremierDraftCombined_draft.parquet",
+        "TST_PremierDraftCombined_game.parquet",
+        "TST_card.parquet",
+    ]
+
+
+def test_adding_combined_premier_keeps_other_event_types(record_io, set_dir):
+    _hold(set_dir, EventType.TRADITIONAL)
+    _hold(set_dir, EventType.PREMIER_COMBINED)
+
+    external._add("TST", event_type=EventType.PREMIER_COMBINED)
+
+    assert "TST_TradDraft_draft.parquet" in _held(set_dir)
+
+
+def test_adding_plain_premier_leaves_combined_alone(record_io, set_dir):
+    _hold(set_dir, EventType.PREMIER)
+    _hold(set_dir, EventType.PREMIER_COMBINED)
+
+    external._add("TST", event_type=EventType.PREMIER)
+
+    assert "TST_PremierDraftCombined_draft.parquet" in _held(set_dir)
+    assert "TST_PremierDraft_draft.parquet" in _held(set_dir)
