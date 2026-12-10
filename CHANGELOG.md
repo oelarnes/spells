@@ -6,7 +6,7 @@ Earlier releases are listed on the [GitHub releases page](https://github.com/oel
 
 ### Added
 
-- **`spells.cards.card_table(cards, set_codes=(), prefer_oldest=False, respell=True)`**: card attributes for any card list, one row per entry. Entries are names, or rows with any of `name`, `set_code` and `collector_number` to pin a printing; other columns pass through. See [Card lists](README.md#card-lists).
+- **`card_table(cards, set_codes=(), prefer_oldest=False, respell=True)`**, exported from `spells`: card attributes for any card list, one row per entry. Entries are names, or rows with any of `name`, `set_code` and `collector_number` to pin a printing; other columns pass through. See [card_table](README.md#card_table).
 - **New card attributes** in every card file and in `card_table`: `collector_number`, `layout`, `type_line`, `supertype`, `loyalty`, `defense`, `set_type`, `released_at` and `arena_id`. Card files are rebuilt the first time they're read to add them.
 - **`card_table` only:** `faces` (each face's name, cost, type line, text and stats), `keywords` and `produced_mana`.
 

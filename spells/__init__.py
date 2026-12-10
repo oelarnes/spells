@@ -3,6 +3,7 @@ import logging
 from spells.columns import ColSpec
 from spells.enums import ColType, ColName, EventType, TimePeriod
 from spells.draft_data import summon, lazy_select, get_names
+from spells.cards import card_table
 from spells.draft_model import (
     Draft,
     DraftCard,
@@ -17,6 +18,7 @@ setup_logging()
 
 __all__ = [
     "summon",
+    "card_table",
     "lazy_select",
     "get_names",
     "fetch_draft",

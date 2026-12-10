@@ -312,28 +312,7 @@ Each card comes from the draft set's printing if there is one, then from the set
 
 Where printings tie, a playable set's printing (an expansion, core, masters, Commander or similar set) beats a Secret Lair, bonus sheet or other collector product's. Outside the preferred sets, a physical card in any treatment beats a digital-only one.
 
-#### Card lists
-
-`spells.cards.card_table` gives the same attributes for any list of cards, outside of a draft set:
-
-```python
->>> from spells.cards import card_table
->>> card_table(["Lightning Bolt", "Counterspell"], prefer_oldest=True)
->>> card_table([
-...     {"name": "Mishra's Factory", "set_code": "ATQ"},
-...     {"set_code": "M10", "collector_number": "133"},
-...     {"name": "Swords to Plowshares"},
-... ], set_codes=["MH2"])
-```
-
-`cards` is a list of names, or rows (dicts or a DataFrame) with any of `name`, `set_code` and `collector_number`. A set and collector number pick that printing; a name and set, the name's best printing in that set; a name alone, its best printing in `set_codes`, in order, or anywhere. `prefer_oldest` and `respell` work as for `lookup`. Each entry keeps its row, in order and with any other columns, so a list can hold one card twice in different printings. A card the cache lacks keeps its row with null attributes, and anything not matched as listed is reported.
-
-Beyond the card file's attributes, each row has:
-
-- `faces`: a list of `{name, mana_cost, type_line, oracle_text, power, toughness, loyalty, defense}`, one per face for multi-face cards (split, adventure, transform, modal DFC) and one for every other card. `pl.col("faces").list.get(1).struct.field("oracle_text")` is a back face's text.
-- `keywords` and `produced_mana`: lists, as Scryfall gives them.
-
-The card file's attributes include `collector_number`, `layout`, `type_line` (the front face's, with supertypes), `supertype`, `loyalty`, `defense`, `set_type`, `released_at` and `arena_id`, so `summon` can group and filter by them too.
+`card_table` gives the same attributes for any card list, such as a cube; see [card_table](#card_table).
 
 ## API
 
@@ -387,6 +366,56 @@ aggregations of non-numeric (or numeric) data types are not supported. If `None`
 - `read_cache`/`write_cache`: Use the local file system to cache and retrieve aggregations to minimize expensive reads of the large datasets. You shouldn't need to touch these arguments unless you are debugging.
 
 - 'log_to_console': Set to `logging.INFO` to see useful messages on the progress of your aggregation, or `logging.WARNING` to see warning messages about potentially invalid column definitions.
+
+### card_table
+
+```python
+from spells import card_table
+
+card_table(
+    cards: list[str | dict] | pl.DataFrame,
+    set_codes: list[str] = (),
+    prefer_oldest: bool = False,
+    respell: bool = True,
+) -> polars.DataFrame
+```
+
+Card attributes for a list of cards, from the local Scryfall cache, with one row per entry in the order given. Name just the card, or pin a printing with a set or collector number:
+
+```python
+>>> cube = [
+...     {"name": "Mana Crypt", "set_code": "PHPR"},
+...     {"name": "Mishra's Factory"},
+...     {"name": "Bonecrusher Giant"},
+...     {"name": "Toxic Deluge"},
+...     {"set_code": "SPM", "collector_number": "14"},
+... ]
+>>> card_table(cube, prefer_oldest=True).select("name", "set_code", "collector_number", "color", "card_type", "mana_value")
+shape: (5, 6)
+┌────────────────────────┬──────────┬──────────────────┬───────┬───────────┬────────────┐
+│ name                   ┆ set_code ┆ collector_number ┆ color ┆ card_type ┆ mana_value │
+│ ---                    ┆ ---      ┆ ---              ┆ ---   ┆ ---       ┆ ---        │
+│ str                    ┆ str      ┆ str              ┆ str   ┆ str       ┆ f64        │
+╞════════════════════════╪══════════╪══════════════════╪═══════╪═══════════╪════════════╡
+│ Mana Crypt             ┆ PHPR     ┆ 5                ┆       ┆ Artifact  ┆ 0.0        │
+│ Mishra's Factory       ┆ ATQ      ┆ 80a              ┆       ┆ Land      ┆ 0.0        │
+│ Bonecrusher Giant      ┆ ELD      ┆ 115              ┆ R     ┆ Creature  ┆ 3.0        │
+│ Toxic Deluge           ┆ C13      ┆ 96               ┆ B     ┆ Sorcery   ┆ 3.0        │
+│ Spectacular Spider-Man ┆ SPM      ┆ 14               ┆ W     ┆ Creature  ┆ 2.0        │
+└────────────────────────┴──────────┴──────────────────┴───────┴───────────┴────────────┘
+```
+
+The result has every card file attribute (see [Columns](#columns)) apart from `is_bonus_sheet`, plus `faces`, `keywords` and `produced_mana`. `faces` lists each face's name, cost, type line, text and stats, so a back face is `pl.col("faces").list.get(1)`. From there, filtering, joining and the rest are plain Polars.
+
+#### parameters
+
+- `cards`: a list of card names, or a list of dicts or a DataFrame with any of `name`, `set_code` and `collector_number`. A set and collector number pick that printing; a name and set, the name's best printing in that set; a name alone, its best printing overall. Other columns are kept, so you can carry counts or notes through. A card that can't be found keeps its row, with null attributes, and is reported.
+
+- `set_codes`: sets to prefer, in order, for cards not pinned to a set.
+
+- `prefer_oldest`: take a card's original printing rather than its newest, as a cube usually wants.
+
+- `respell`: match names that don't exactly match any card by their spelling, ignoring case and punctuation. On by default.
 
 ### Enums
 
@@ -533,6 +562,15 @@ A table of all included columns. Columns can be referenced by enum or by string 
 | `CARD_JSON` | `"card_json"` | `CARD` | `CARD_ATTR` | The Scryfall card object for the chosen printing (MTGJSON's entry in card files built before 0.20) | String |
 | `ORACLE_NAME` | `"oracle_name"` | `CARD` | `CARD_ATTR` | The card's name in the Oracle reference (front face for multi-face cards other than split cards), where `NAME` is 17Lands' spelling. Differs for Through the Omenpaths' Arena names and misspelled names; a card spells can't find keeps its `NAME` | String |
 | `ORACLE_ID` | `"oracle_id"` | `CARD` | `CARD_ATTR` | Scryfall's identifier for the card, shared by every printing and spelling of it; null for a card spells can't find | String |
+| `COLLECTOR_NUMBER` | `"collector_number"` | `CARD` | `CARD_ATTR` |  | String |
+| `LAYOUT` | `"layout"` | `CARD` | `CARD_ATTR` | Scryfall's layout, e.g. `normal`, `adventure`, `transform` | String |
+| `TYPE_LINE` | `"type_line"` | `CARD` | `CARD_ATTR` | Front face's full type line, with supertypes | String |
+| `SUPERTYPE` | `"supertype"` | `CARD` | `CARD_ATTR` | e.g. `Legendary`, `Basic Snow` | String |
+| `LOYALTY` | `"loyalty"` | `CARD` | `CARD_ATTR` | Front face | String |
+| `DEFENSE` | `"defense"` | `CARD` | `CARD_ATTR` | Front face | String |
+| `SET_TYPE` | `"set_type"` | `CARD` | `CARD_ATTR` | Scryfall's set type, e.g. `expansion`, `commander` | String |
+| `RELEASED_AT` | `"released_at"` | `CARD` | `CARD_ATTR` | The printing's release date | `datetime.date` |
+| `ARENA_ID` | `"arena_id"` | `CARD` | `CARD_ATTR` |  | Int |
 | `PICKED_MATCH_WR` | `"picked_match_wr"` | | `AGG` | `EVENT_MATCH_WINS` / `EVENT_MATCHES` | Float |
 | `TROPHY_RATE` | `"trophy_rate"` | | `AGG` || Float |
 | `GAME_WR` | `"game_wr"` | | `AGG` | `NUM_WON` / `NUM_GAMES` | Float |
