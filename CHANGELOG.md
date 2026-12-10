@@ -2,6 +2,18 @@
 
 Earlier releases are listed on the [GitHub releases page](https://github.com/oelarnes/spells/releases).
 
+## Unreleased — card lists
+
+### Added
+
+- **`card_table(cards, set_codes=(), prefer_oldest=False, respell=True)`**, exported from `spells`: card attributes for any card list, one row per entry. Entries are names, or rows with any of `name`, `set_code` and `collector_number` to pin a printing; other columns pass through. See [card_table](README.md#card_table).
+- **New card attributes** in every card file and in `card_table`: `collector_number`, `layout`, `type_line`, `supertype`, `loyalty`, `defense`, `set_type`, `released_at` and `arena_id`. Card files are rebuilt the first time they're read to add them.
+- **`card_table` only:** `faces` (each face's name, cost, type line, text and stats), `keywords` and `produced_mana`.
+
+### Changed
+
+- **Printing choice:** among otherwise equal printings, a playable set's (expansion, core, masters, draft innovation, Commander, Planechase, starter, Un-set) now beats a Secret Lair, bonus sheet or other product's. Outside the preferred sets, a physical card beats a digital-only one, ahead of every treatment rule, so a card whose only paper printing is borderless (SPM's Spectacular Spider-Man) beats its MTGO-only OM1 printing. An early set's alternate arts (`80a`, `80b`) count as regular printings, in collector-number order. Draft sets' card files keep the printings they had; a card outside the draft and booster sets can move to a playable set's printing.
+
 ## 0.20.0 — card data from Scryfall
 
 Card attributes (color, rarity, types, mana value, oracle text, images and the rest of the card file) now come from a local copy of [Scryfall](https://scryfall.com/docs/api/bulk-data)'s bulk card data instead of MTGJSON. Each set's card file becomes a cache of that data, rebuilt automatically when the Scryfall copy is updated. MTGJSON is still used for one thing: which sets a draft booster pulls its cards from.

@@ -209,6 +209,24 @@ VARIANT_FRAMES = frozenset({"showcase", "extendedart", "inverted", "etched"})
 # a preview stand-in, not a scan of the card
 UNSCANNED = frozenset({"placeholder", "missing"})
 
+# sets of playable cards, whose printings are the card as most players know it,
+# unlike a Secret Lair, bonus sheet or other collector product
+DRAFT_SET_TYPES = frozenset(
+    {
+        "core",
+        "expansion",
+        "masters",
+        "draft_innovation",
+        "commander",
+        "planechase",
+        "starter",
+        "funny",
+    }
+)
+
+# a number like 80a is one of an early set's regular alternate arts
+REGULAR_NUMBER = re.compile(r"\d+[a-f]?")
+
 
 def seventeen_lands_name(card: dict) -> str:
     """17Lands names split cards in full and other multi-face cards by their
@@ -221,7 +239,7 @@ def seventeen_lands_name(card: dict) -> str:
 
 def _is_variant(card: dict) -> bool:
     return (
-        not card["collector_number"].isdigit()
+        not REGULAR_NUMBER.fullmatch(card["collector_number"])
         or card.get("promo", False)
         or card.get("variation", False)
         or card.get("full_art", False)
@@ -231,19 +249,23 @@ def _is_variant(card: dict) -> bool:
 
 
 def _preference(card: dict, set_codes: Sequence[str], oldest: bool = False) -> tuple:
-    """Sort key: the first set listed, then English, then the regular printing
-    over showcase, borderless and promo treatments, then a scanned image over a
-    placeholder, then the newest printing (or the oldest) and, within a set,
-    the lowest collector number."""
+    """Sort key: the first set listed, then English, then a physical card over
+    a digital-only one, then the regular printing over showcase, borderless
+    and promo treatments, then a scanned image over a placeholder, then a
+    playable set's printing over a Secret Lair or other product's, then the
+    newest printing (or the oldest) and, within a set, the lowest collector
+    number, 80a before 80b."""
     set_code = card["set"].lower()
-    number = re.match(r"\d+", card["collector_number"])
+    number = re.match(r"(\d+)(.*)", card["collector_number"])
     return (
         set_codes.index(set_code) if set_code in set_codes else len(set_codes),
         card["lang"] != "en",
+        card.get("digital", False),
         _is_variant(card),
         card.get("image_status", "missing") in UNSCANNED,
+        card.get("set_type") not in DRAFT_SET_TYPES,
         (1 if oldest else -1) * dt.date.fromisoformat(card["released_at"]).toordinal(),
-        int(number.group()) if number else float("inf"),
+        (int(number[1]), number[2]) if number else (float("inf"), ""),
     )
 
 
@@ -310,6 +332,35 @@ def lookup(
     if respell and (unmatched := wanted - found.keys()):
         found |= _respelled(unmatched, preferred_sets, prefer_oldest)
     return found
+
+
+def printings_at(keys: Iterable[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+    """The printing at each (set code, collector number), as Scryfall's JSON,
+    keyed as given; English where the cache holds other languages too. Keys
+    the cache doesn't have are left out."""
+    found = {}
+    with closing(connect()) as db:
+        for set_code, number in set(keys):
+            rows = db.execute(
+                "select data from printings where set_code = ? and collector_number = ?",
+                (set_code.lower(), number),
+            )
+            printings = [json.loads(data) for (data,) in rows]
+            if printings:
+                found[(set_code, number)] = min(
+                    printings, key=lambda card: card["lang"] != "en"
+                )
+    return found
+
+
+def names_of(card: dict) -> set[str]:
+    """Every name a printing answers to: its own, its faces' and any printed on it."""
+    parts = [card, *card.get("card_faces", [])]
+    return (
+        {card["name"], seventeen_lands_name(card)}
+        | {part["name"] for part in parts if "name" in part}
+        | {part["printed_name"] for part in parts if part.get("printed_name")}
+    )
 
 
 def _spelling(name: str) -> str:
