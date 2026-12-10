@@ -1,5 +1,7 @@
+import datetime as dt
 import json
 import os
+from collections.abc import Sequence
 from enum import StrEnum
 
 import polars as pl
@@ -32,6 +34,58 @@ class CardAttr(StrEnum):
     IMAGE_URL = ColName.IMAGE_URL
     ORACLE_NAME = ColName.ORACLE_NAME
     ORACLE_ID = ColName.ORACLE_ID
+    COLLECTOR_NUMBER = ColName.COLLECTOR_NUMBER
+    LAYOUT = ColName.LAYOUT
+    TYPE_LINE = ColName.TYPE_LINE
+    SUPERTYPE = ColName.SUPERTYPE
+    LOYALTY = ColName.LOYALTY
+    DEFENSE = ColName.DEFENSE
+    SET_TYPE = ColName.SET_TYPE
+    RELEASED_AT = ColName.RELEASED_AT
+    ARENA_ID = ColName.ARENA_ID
+
+
+class CardTableAttr(StrEnum):
+    """Attributes only `card_table` provides: lists, which summon doesn't group
+    or filter by."""
+
+    FACES = "faces"
+    KEYWORDS = "keywords"
+    PRODUCED_MANA = "produced_mana"
+
+
+FACE_FIELDS = (
+    "name",
+    "mana_cost",
+    "type_line",
+    "oracle_text",
+    "power",
+    "toughness",
+    "loyalty",
+    "defense",
+)
+
+ATTR_DTYPES = {
+    **{attr: pl.String for attr in CardAttr},
+    CardAttr.MANA_VALUE: pl.Float64,
+    CardAttr.IS_BONUS_SHEET: pl.Boolean,
+    CardAttr.IS_DFC: pl.Boolean,
+    CardAttr.RELEASED_AT: pl.Date,
+    CardAttr.ARENA_ID: pl.Int64,
+    CardTableAttr.FACES: pl.List(
+        pl.Struct({field: pl.String for field in FACE_FIELDS})
+    ),
+    CardTableAttr.KEYWORDS: pl.List(pl.String),
+    CardTableAttr.PRODUCED_MANA: pl.List(pl.String),
+}
+
+# a draft set's attribute, which a card list has no draft set to measure against
+TABLE_ATTRS = [attr for attr in CardAttr if attr != CardAttr.IS_BONUS_SHEET] + list(
+    CardTableAttr
+)
+
+KEY_COLUMNS = (ColName.NAME, ColName.SET_CODE, ColName.COLLECTOR_NUMBER)
+MISNAMED_KEYS = {"set": ColName.SET_CODE, "number": ColName.COLLECTOR_NUMBER}
 
 
 MTG_JSON_TEMPLATE = "https://mtgjson.com/api/v5/{set_code}.json"
@@ -48,7 +102,9 @@ def _wubrg(colors) -> str:
     return "".join(color for color in "WUBRG" if color in (colors or ()))
 
 
-def _extract_value(set_code: str, name: str, card: dict, field: CardAttr):
+def _extract_value(
+    set_code: str, name: str, card: dict, field: CardAttr | CardTableAttr
+):
     # per-face fields come from the front face, the side 17Lands names the card by
     front = (card.get("card_faces") or [card])[0]
     types, _, subtypes = front.get("type_line", "").partition(" — ")
@@ -97,6 +153,34 @@ def _extract_value(set_code: str, name: str, card: dict, field: CardAttr):
             return (card.get("image_uris") or front.get("image_uris") or {}).get(
                 "large", ""
             )
+        case CardAttr.COLLECTOR_NUMBER:
+            return card.get("collector_number", "")
+        case CardAttr.LAYOUT:
+            return card.get("layout", "")
+        case CardAttr.TYPE_LINE:
+            return front.get("type_line", "")
+        case CardAttr.SUPERTYPE:
+            return " ".join(t for t in types.split() if t in SUPERTYPES)
+        case CardAttr.LOYALTY:
+            return front.get("loyalty")
+        case CardAttr.DEFENSE:
+            return front.get("defense")
+        case CardAttr.SET_TYPE:
+            return card.get("set_type", "")
+        case CardAttr.RELEASED_AT:
+            released = card.get("released_at")
+            return dt.date.fromisoformat(released) if released else None
+        case CardAttr.ARENA_ID:
+            return card.get("arena_id")
+        case CardTableAttr.FACES:
+            return [
+                {field: face.get(field) for field in FACE_FIELDS}
+                for face in card.get("card_faces") or [card]
+            ]
+        case CardTableAttr.KEYWORDS:
+            return card.get("keywords", [])
+        case CardTableAttr.PRODUCED_MANA:
+            return card.get("produced_mana", [])
 
 
 def booster_source_sets(draft_set_code: str) -> list[str]:
@@ -120,28 +204,174 @@ def card_df(
     """Card attributes for `names` from the local Scryfall cache, preferring
     printings from the draft set and then the sets its booster pulls from.
     Without `booster_sets`, MTGJSON is asked for them."""
-    scryfall.ensure()
     if booster_sets is None:
         booster_sets = booster_source_sets(draft_set_code)
     preferred = [draft_set_code] + [
         code for code in booster_sets if code != draft_set_code
     ]
-    printings = scryfall.lookup(names, preferred)
-    if missing := [name for name in names if name not in printings]:
-        console.info(f"{len(missing)} cards not found in the Scryfall cache:")
-        console.detail(", ".join(missing))
+    table = card_table(names, preferred)
 
-    return pl.DataFrame(
-        [
-            {
-                field: _extract_value(
-                    draft_set_code, name, printings.get(name, {}), field
-                )
-                for field in CardAttr
-            }
-            for name in names
-        ]
+    # a card the cache lacks gets the values an empty printing gives, so card
+    # attribute expressions never meet a null
+    empty = {attr: _extract_value(draft_set_code, "", {}, attr) for attr in CardAttr}
+    return table.select(
+        pl.col(attr)
+        if attr == CardAttr.NAME
+        else (
+            pl.col(CardAttr.SET_CODE).is_not_null()
+            & (pl.col(CardAttr.SET_CODE) != draft_set_code.upper())
+        ).alias(attr)
+        if attr == CardAttr.IS_BONUS_SHEET
+        else pl.col(attr).fill_null(pl.col(CardAttr.NAME))
+        if attr == CardAttr.ORACLE_NAME
+        else pl.col(attr).fill_null(empty[attr])
+        if empty[attr] is not None
+        else pl.col(attr)
+        for attr in CardAttr
     )
+
+
+def card_table(
+    cards: Sequence[str | dict] | pl.DataFrame,
+    set_codes: Sequence[str] = (),
+    prefer_oldest: bool = False,
+    respell: bool = True,
+) -> pl.DataFrame:
+    """Card attributes for a list of cards, one row per entry, from the local
+    Scryfall cache.
+
+    `cards` is a list of names, or rows (dicts or a DataFrame) keyed by any of
+    `name`, `set_code` and `collector_number`, naming a card as precisely as
+    the list knows it: a set and collector number pick that printing, a name
+    and set the name's best printing in that set, and a name alone its best
+    printing in `set_codes`, in order, or anywhere, by the rules of
+    `scryfall.lookup`. Other columns are kept as they are, so a list can hold
+    one card twice in different printings. Where a set doesn't print the
+    name, the name's best printing elsewhere stands in; a card the cache lacks
+    keeps its row, with null attributes.
+    """
+    rows, columns = _card_rows(cards)
+    scryfall.ensure()
+    printings = _resolve(
+        rows, [code.lower() for code in set_codes], prefer_oldest, respell
+    )
+
+    table = []
+    for row, card in zip(rows, printings):
+        if card is None:
+            attrs = {attr: None for attr in TABLE_ATTRS} | {
+                key: row.get(key) for key in KEY_COLUMNS
+            }
+        else:
+            name = row.get(ColName.NAME) or scryfall.seventeen_lands_name(card)
+            attrs = {attr: _extract_value("", name, card, attr) for attr in TABLE_ATTRS}
+        table.append(row | attrs)
+
+    order = columns + [attr for attr in TABLE_ATTRS if attr not in columns]
+    passthrough = (
+        {col: dtype for col, dtype in cards.schema.items() if col not in KEY_COLUMNS}
+        if isinstance(cards, pl.DataFrame)
+        else {}
+    )
+    return pl.DataFrame(
+        table,
+        schema={col: passthrough.get(col) or ATTR_DTYPES.get(col) for col in order},
+        infer_schema_length=None,
+    )
+
+
+def _card_rows(
+    cards: Sequence[str | dict] | pl.DataFrame,
+) -> tuple[list[dict], list[str]]:
+    if isinstance(cards, pl.DataFrame):
+        raw, columns = cards.to_dicts(), list(cards.columns)
+    else:
+        raw = [{ColName.NAME: c} if isinstance(c, str) else dict(c) for c in cards]
+        columns = list(dict.fromkeys(key for row in raw for key in row))
+
+    if misnamed := [key for key in columns if key in MISNAMED_KEYS]:
+        raise ValueError(
+            "Name the card keys "
+            + ", ".join(f"{str(MISNAMED_KEYS[key])!r}, not {key!r}" for key in misnamed)
+        )
+    if taken := [
+        col for col in columns if col in TABLE_ATTRS and col not in KEY_COLUMNS
+    ]:
+        raise ValueError(f"Rename input columns that are card attributes: {taken}")
+
+    rows = []
+    for index, row in enumerate(raw):
+        keys = {
+            key: str(row[key])
+            for key in KEY_COLUMNS
+            if row.get(key) is not None and str(row[key]) != ""
+        }
+        if ColName.NAME not in keys and len(keys) < 2:
+            raise ValueError(
+                f"Row {index} needs a name, or a set_code and collector_number: {row}"
+            )
+        rows.append({k: v for k, v in row.items() if k not in KEY_COLUMNS} | keys)
+    return rows, columns
+
+
+def _resolve(
+    rows: list[dict], preferred: list[str], prefer_oldest: bool, respell: bool
+) -> list[dict | None]:
+    """Each row's printing, by the most specific keys it has."""
+    by_number = scryfall.printings_at(
+        (row[ColName.SET_CODE], row[ColName.COLLECTOR_NUMBER])
+        for row in rows
+        if ColName.SET_CODE in row and ColName.COLLECTOR_NUMBER in row
+    )
+    notes = []
+    found: list[dict | None] = []
+    by_name: dict[str | None, set[str]] = {}
+    for row in rows:
+        name, set_code = row.get(ColName.NAME), row.get(ColName.SET_CODE)
+        card = None
+        if ColName.COLLECTOR_NUMBER in row and set_code:
+            key = (set_code, row[ColName.COLLECTOR_NUMBER])
+            card = by_number.get(key)
+            if card is None:
+                notes.append(f"no printing at {set_code.upper()} #{key[1]}")
+            elif name and scryfall._spelling(name) not in {
+                scryfall._spelling(n) for n in scryfall.names_of(card)
+            }:
+                notes.append(
+                    f"{set_code.upper()} #{key[1]} is {card['name']}, not {name}"
+                )
+        if card is None and name:
+            by_name.setdefault(set_code.lower() if set_code else None, set()).add(name)
+        found.append(card)
+
+    printings = {
+        (set_code, name): card
+        for set_code, names in by_name.items()
+        for name, card in scryfall.lookup(
+            names,
+            ([set_code] if set_code else []) + [s for s in preferred if s != set_code],
+            respell=respell,
+            prefer_oldest=prefer_oldest,
+        ).items()
+    }
+    for index, row in enumerate(rows):
+        if found[index] is not None or ColName.NAME not in row:
+            continue
+        name, set_code = row[ColName.NAME], row.get(ColName.SET_CODE)
+        card = printings.get((set_code.lower() if set_code else None, name))
+        if card is None:
+            notes.append(f"{name} isn't in the Scryfall cache")
+        elif set_code and card["set"] != set_code.lower():
+            notes.append(
+                f"{name} isn't printed in {set_code.upper()}; "
+                f"using {card['set'].upper()} #{card['collector_number']}"
+            )
+        found[index] = card
+
+    if notes:
+        console.info(f"{len(notes)} cards not matched as listed:")
+        console.detail("; ".join(notes))
+    return found
 
 
 def names_from_parquet(draft_set_code: str, event_type: EventType) -> list[str]:

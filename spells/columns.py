@@ -500,6 +500,33 @@ _specs: dict[str, ColSpec] = {
     ColName.ORACLE_ID: ColSpec(
         col_type=ColType.CARD_ATTR,
     ),
+    ColName.COLLECTOR_NUMBER: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.LAYOUT: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.TYPE_LINE: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.SUPERTYPE: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.LOYALTY: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.DEFENSE: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.SET_TYPE: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.RELEASED_AT: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
+    ColName.ARENA_ID: ColSpec(
+        col_type=ColType.CARD_ATTR,
+    ),
     ColName.PICKED_MATCH_WR: agg_col(
         pl.col(ColName.EVENT_MATCH_WINS_SUM) / pl.col(ColName.EVENT_MATCHES_SUM)
     ),

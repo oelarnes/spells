@@ -310,6 +310,31 @@ Card attributes come from a local copy of Scryfall's bulk card data, kept under 
 
 Each card comes from the draft set's printing if there is one, then from the sets the draft booster pulls from (per MTGJSON), preferring English and the regular printing over showcase, borderless and promo versions. Names 17Lands spells differently from Scryfall are matched by spelling, and a name printed on a card other than its own (Through the Omenpaths' Arena names) matches the printing it's printed on. `spells.scryfall.lookup(names, set_codes, prefer_oldest=False)` exposes the same lookup; `prefer_oldest=True` takes a card's original printing rather than its newest. The `oracle_name` attribute records the card's name in the Oracle reference, so `group_by=["oracle_name"]` puts a card's data under one row however each set spells it, such as OM1's Arena names alongside the Spider-Man cards they stand in for. See the [changelog](CHANGELOG.md) for what changed in 0.20.0.
 
+Where printings tie, a playable set's printing (an expansion, core, masters, Commander or similar set) beats a Secret Lair, bonus sheet or other collector product's, and paper beats digital-only.
+
+#### Card lists
+
+`spells.cards.card_table` gives the same attributes for any list of cards, outside of a draft set:
+
+```python
+>>> from spells.cards import card_table
+>>> card_table(["Lightning Bolt", "Counterspell"], prefer_oldest=True)
+>>> card_table([
+...     {"name": "Mishra's Factory", "set_code": "ATQ"},
+...     {"set_code": "M10", "collector_number": "133"},
+...     {"name": "Swords to Plowshares"},
+... ], set_codes=["MH2"])
+```
+
+`cards` is a list of names, or rows (dicts or a DataFrame) with any of `name`, `set_code` and `collector_number`. A set and collector number pick that printing; a name and set, the name's best printing in that set; a name alone, its best printing in `set_codes`, in order, or anywhere. `prefer_oldest` and `respell` work as for `lookup`. Each entry keeps its row, in order and with any other columns, so a list can hold one card twice in different printings. A card the cache lacks keeps its row with null attributes, and anything not matched as listed is reported.
+
+Beyond the card file's attributes, each row has:
+
+- `faces`: a list of `{name, mana_cost, type_line, oracle_text, power, toughness, loyalty, defense}`, one per face for multi-face cards (split, adventure, transform, modal DFC) and one for every other card. `pl.col("faces").list.get(1).struct.field("oracle_text")` is a back face's text.
+- `keywords` and `produced_mana`: lists, as Scryfall gives them.
+
+The card file's attributes include `collector_number`, `layout`, `type_line` (the front face's, with supertypes), `supertype`, `loyalty`, `defense`, `set_type`, `released_at` and `arena_id`, so `summon` can group and filter by them too.
+
 ## API
 
 ### Summon
