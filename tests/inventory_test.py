@@ -13,7 +13,7 @@ import pytest
 
 from spells import inventory, repair
 from spells.enums import EventType, TimePeriod
-from spells.inventory import AnomalyKind, Remedy, is_valid_snapshot
+from spells.inventory import DATASET_VIEWS, AnomalyKind, Remedy, is_valid_snapshot
 
 
 @pytest.fixture
@@ -329,3 +329,55 @@ def test_sets_are_unioned_across_stores(data_home):
 
     assert set(inv.sets) == {"TST", "Cube+-+Powered"}
     assert not inv.sets["Cube+-+Powered"].has_external
+
+
+def _combined(set_code):
+    return [f"{set_code}_PremierDraftCombined_{v}.parquet" for v in DATASET_VIEWS]
+
+
+def test_premier_data_beside_combined_data_is_superseded(data_home):
+    """TRK's early draft-only PremierDraft file, left when its combined data
+    arrived: one superseded file, and not also an incomplete set."""
+    write_external(
+        data_home,
+        "TST",
+        "TST_card.parquet",
+        "TST_PremierDraft_draft.parquet",
+        *_combined("TST"),
+    )
+    inv = inventory.scan()
+
+    (anomaly,) = inv.sets["TST"].anomalies
+    assert anomaly.kind == AnomalyKind.SUPERSEDED_DATASET
+    assert anomaly.path.name == "TST_PremierDraft_draft.parquet"
+    assert anomaly.remedy == Remedy.DELETE_PATH
+
+
+def test_cleanup_removes_only_the_superseded_files(data_home):
+    write_external(
+        data_home,
+        "TST",
+        "TST_card.parquet",
+        *[f"TST_PremierDraft_{v}.parquet" for v in DATASET_VIEWS],
+        *_combined("TST"),
+        "TST_TradDraft_draft.parquet",
+        "TST_TradDraft_game.parquet",
+        "TST_TradDraft_context.parquet",
+    )
+
+    repair.apply(repair.plan(inventory.scan()))
+
+    held = sorted(p.name for p in (data_home / "external" / "TST").iterdir())
+    assert not [name for name in held if "_PremierDraft_" in name]
+    assert "TST_PremierDraftCombined_draft.parquet" in held
+    assert "TST_TradDraft_draft.parquet" in held
+
+
+def test_premier_data_alone_is_not_superseded(data_home):
+    write_external(
+        data_home,
+        "TST",
+        "TST_card.parquet",
+        *[f"TST_PremierDraft_{v}.parquet" for v in DATASET_VIEWS],
+    )
+    assert not inventory.scan().sets["TST"].anomalies

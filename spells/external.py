@@ -58,7 +58,24 @@ def _add(
         force_download=force_download,
         booster_sets=booster_sets,
     )
+    if event_type == EventType.PREMIER_COMBINED:
+        _drop_superseded_premier(set_code)
     return 0
+
+
+def _drop_superseded_premier(set_code: str) -> None:
+    """17Lands publishes a set's Premier drafts either alone or combined with
+    Contender, never both, so the combined dataset replaces the other."""
+    prefix = f"{set_code}_{EventType.PREMIER}_"
+    if any(
+        name.startswith(prefix)
+        for name in os.listdir(cache.external_set_path(set_code))
+    ):
+        console.info(
+            f"{EventType.PREMIER_COMBINED} replaces {set_code}'s "
+            f"{EventType.PREMIER} data"
+        )
+        _remove_event_type(set_code, EventType.PREMIER)
 
 
 def _sync_scryfall() -> None:

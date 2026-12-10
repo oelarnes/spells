@@ -41,6 +41,7 @@ class AnomalyKind(StrEnum):
     UNKNOWN_FILE = "unknown-file"
     INCOMPLETE_SET = "incomplete-set"
     EMPTY_SET = "empty-set"
+    SUPERSEDED_DATASET = "superseded-dataset"
 
 
 class Remedy(StrEnum):
@@ -58,6 +59,7 @@ REMEDIES = {
     AnomalyKind.LEGACY_CONTEXT: Remedy.DELETE_PATH,
     AnomalyKind.ORPHAN_CACHE: Remedy.DELETE_PATH,
     AnomalyKind.EMPTY_SET: Remedy.DELETE_PATH,
+    AnomalyKind.SUPERSEDED_DATASET: Remedy.DELETE_PATH,
     AnomalyKind.LEGACY_SNAPSHOT: Remedy.PRUNE_LEGACY_SNAPSHOTS,
     AnomalyKind.ORPHAN_DIR: Remedy.ADVISORY,
     AnomalyKind.UNKNOWN_FILE: Remedy.ADVISORY,
@@ -252,7 +254,24 @@ def _scan_external_set(inv: SetInventory, set_dir: Path) -> None:
     for event_type, views in sorted(events.items()):
         inv.events[event_type] = EventFiles(event_type=event_type, **views)
 
+    superseded = _superseded_event_types(inv.events)
+    for event_type in superseded:
+        for view in DATASET_VIEWS:
+            if info := getattr(inv.events[event_type], view):
+                inv.anomalies.append(
+                    Anomaly(
+                        AnomalyKind.SUPERSEDED_DATASET,
+                        info.path,
+                        f"replaced by {superseded[event_type]}, which 17Lands "
+                        f"publishes instead",
+                        inv.set_code,
+                        info.size,
+                    )
+                )
+
     for event_files in inv.events.values():
+        if event_files.event_type in superseded:
+            continue
         if missing := event_files.missing:
             inv.anomalies.append(
                 Anomaly(
@@ -262,6 +281,20 @@ def _scan_external_set(inv: SetInventory, set_dir: Path) -> None:
                     inv.set_code,
                 )
             )
+
+
+def _superseded_event_types(
+    events: dict[EventType, EventFiles],
+) -> dict[EventType, EventType]:
+    """Datasets held alongside the combined dataset that replaced them.
+
+    17Lands publishes a set's Premier drafts either alone or combined with
+    Contender, never both.
+    """
+    combined = events.get(EventType.PREMIER_COMBINED)
+    if combined is None or combined.draft is None or EventType.PREMIER not in events:
+        return {}
+    return {EventType.PREMIER: EventType.PREMIER_COMBINED}
 
 
 def _scan_snapshots(inv: SetInventory, set_dir: Path, store: DataDir) -> SnapshotStats:

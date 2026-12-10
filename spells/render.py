@@ -44,6 +44,7 @@ ANOMALY_HELP = {
     AnomalyKind.UNKNOWN_FILE: "unrecognized files",
     AnomalyKind.INCOMPLETE_SET: "sets missing dataset files",
     AnomalyKind.EMPTY_SET: "set directories with nothing in them",
+    AnomalyKind.SUPERSEDED_DATASET: "PremierDraft files replaced by PremierDraftCombined",
 }
 
 
