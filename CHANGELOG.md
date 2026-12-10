@@ -2,7 +2,7 @@
 
 Earlier releases are listed on the [GitHub releases page](https://github.com/oelarnes/spells/releases).
 
-## Unreleased — card lists
+## 0.21.0 — card lists
 
 ### Added
 
