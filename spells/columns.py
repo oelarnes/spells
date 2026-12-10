@@ -67,6 +67,10 @@ _specs: dict[str, ColSpec] = {
         col_type=ColType.GROUP_BY,
         views=[View.GAME, View.DRAFT],
     ),
+    ColName.DATASET_EVENT_TYPE: ColSpec(
+        col_type=ColType.GROUP_BY,
+        views=[View.GAME, View.DRAFT],
+    ),
     ColName.DRAFT_ID: ColSpec(
         views=[View.GAME, View.DRAFT],
         col_type=ColType.FILTER_ONLY,

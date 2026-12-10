@@ -110,7 +110,7 @@ def test_pick_two_counts_both_picks(fake_pick_two):
     df = summon(
         "TST",
         columns=[ColName.NUM_TAKEN],
-        event_type=PICK_TWO,
+        dataset_event_type=PICK_TWO,
         read_cache=False,
         write_cache=False,
     )
@@ -124,7 +124,7 @@ def test_per_pack_columns_do_not_double(fake_pick_two):
     df = summon(
         "TST",
         columns=[ColName.NUM_SEEN],
-        event_type=PICK_TWO,
+        dataset_event_type=PICK_TWO,
         read_cache=False,
         write_cache=False,
     )
@@ -138,7 +138,7 @@ def test_per_pack_and_per_pick_columns_agree_in_one_query(fake_pick_two):
     df = summon(
         "TST",
         columns=[ColName.NUM_SEEN, ColName.NUM_TAKEN],
-        event_type=PICK_TWO,
+        dataset_event_type=PICK_TWO,
         read_cache=False,
         write_cache=False,
     )
@@ -167,7 +167,7 @@ def test_both_formats_aggregate_together(fake_pick_two):
         "TST",
         columns=[ColName.NUM_SEEN],
         group_by=[ColName.EVENT_TYPE],
-        event_type=[PREMIER, PICK_TWO],
+        dataset_event_type=[PREMIER, PICK_TWO],
         read_cache=False,
         write_cache=False,
     )
@@ -180,7 +180,7 @@ def test_num_drafts_counts_drafts_not_cards(fake_pick_two):
         "TST",
         columns=[ColName.NUM_DRAFTS],
         group_by=[ColName.EVENT_TYPE],
-        event_type=PICK_TWO,
+        dataset_event_type=PICK_TWO,
         read_cache=False,
         write_cache=False,
     )
@@ -192,7 +192,7 @@ def test_grouping_by_ordinal_separates_the_two_picks(fake_pick_two):
         "TST",
         columns=[ColName.NUM_TAKEN],
         group_by=[ColName.PICK_ORDINAL],
-        event_type=PICK_TWO,
+        dataset_event_type=PICK_TWO,
         read_cache=False,
         write_cache=False,
     ).sort(ColName.PICK_ORDINAL)
@@ -206,7 +206,7 @@ def test_single_pick_formats_are_unchanged(fake_pick_two):
     df = summon(
         "TST",
         columns=[ColName.NUM_TAKEN],
-        event_type=PREMIER,
+        dataset_event_type=PREMIER,
         read_cache=False,
         write_cache=False,
     )

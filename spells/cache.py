@@ -172,6 +172,21 @@ def data_file_path(set_code, dataset_type: str, event_type: EventType | None = N
     )
 
 
+PREMIER_EVENT_TYPES = (EventType.PREMIER_COMBINED, EventType.PREMIER)
+
+
+def premier_event_type(set_code: str) -> EventType:
+    """The event type holding a set's Premier Draft data on disk.
+
+    17Lands publishes newer sets' Premier and Contender drafts together as
+    PremierDraftCombined, which then stands in for PremierDraft.
+    """
+    for event_type in PREMIER_EVENT_TYPES:
+        if os.path.isfile(data_file_path(set_code, "draft", event_type)):
+            return event_type
+    return EventType.PREMIER
+
+
 def _card_ratings_stub(
     event_type: EventType,
     user_group: str,

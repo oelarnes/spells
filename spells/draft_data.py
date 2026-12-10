@@ -29,7 +29,14 @@ from spells.cards import (
     refresh_stale_card_file,
     write_card_file,
 )
-from spells.enums import View, ColName, ColType, EventType, TimePeriod
+from spells.enums import (
+    COMBINED_EVENT_TYPES,
+    View,
+    ColName,
+    ColType,
+    EventType,
+    TimePeriod,
+)
 from spells.log import make_verbose
 from spells.card_data_files import base_ratings_df, CacheUsage
 
@@ -265,7 +272,7 @@ def _get_set_context(
             context.update(context_df.to_dicts()[0])
 
     if isinstance(set_context, pl.DataFrame):
-        assert len(set_context != 1), "Invalid set context provided"
+        assert len(set_context) == 1, "Invalid set context provided"
         context.update(set_context.to_dicts()[0])
     elif isinstance(set_context, dict):
         context.update(set_context)
@@ -438,6 +445,12 @@ def _pick_events(
     return pl.concat([first.drop(ColName.PICK_2), second], how="vertical_relaxed")
 
 
+def _scan_dataset(set_code: str, view: View, event_type: EventType) -> pl.LazyFrame:
+    return pl.scan_parquet(
+        cache.data_file_path(set_code, view, event_type)
+    ).with_columns(pl.lit(str(event_type)).alias(ColName.DATASET_EVENT_TYPE))
+
+
 def _base_agg_df(
     set_code: str,
     m: manifest.Manifest,
@@ -453,8 +466,7 @@ def _base_agg_df(
     for view, cols_for_view in m.view_cols.items():
         if view == View.CARD:
             continue
-        df_path = cache.data_file_path(set_code, view, event_type)
-        raw_df = pl.scan_parquet(df_path)
+        raw_df = _scan_dataset(set_code, view, event_type)
 
         sum_cols = tuple(
             c
@@ -546,10 +558,49 @@ EventTypeSpec = (
 )
 
 
+_QUEUES_ONLY_IN_COMBINED = {
+    queue: combined
+    for combined, queues in COMBINED_EVENT_TYPES.items()
+    for queue in queues
+    if queue not in set(EventType)
+}
+
+
+def _dataset_event_type_arg(
+    dataset_event_type: Any, event_type: Any, stacklevel: int
+) -> Any:
+    """Accept `event_type=`, the deprecated name of `dataset_event_type=`."""
+    if event_type is None:
+        return dataset_event_type
+    if dataset_event_type is not None:
+        raise TypeError(
+            "Pass dataset_event_type alone: event_type is its deprecated name."
+        )
+    warnings.warn(
+        "The `event_type=` argument is deprecated and will be removed in a "
+        "future release: pass `dataset_event_type=` instead. It chooses the "
+        "dataset to read, while the `event_type` column is each row's own queue.",
+        FutureWarning,
+        stacklevel=stacklevel + 1,
+    )
+    return event_type
+
+
+def _check_dataset_event_type(dataset_event_type: EventType | str) -> None:
+    if combined := _QUEUES_ONLY_IN_COMBINED.get(dataset_event_type):
+        raise ValueError(
+            f"{dataset_event_type} is published only inside {combined}. Read "
+            f"that dataset and keep its rows with "
+            f"filter_spec={{'event_type': '{dataset_event_type}'}}."
+        )
+
+
 def _event_type_cells(
-    event_type: EventTypeSpec, codes: list[str]
+    event_type: EventTypeSpec | None, codes: list[str]
 ) -> list[tuple[str, EventType]]:
-    if isinstance(event_type, dict):
+    if event_type is None:
+        per_code = {code: cache.premier_event_type(code) for code in codes}
+    elif isinstance(event_type, dict):
         if missing := [code for code in codes if code not in event_type]:
             raise ValueError(
                 f"No event type given for {', '.join(sorted(missing))}. Name "
@@ -565,6 +616,8 @@ def _event_type_cells(
         chosen = chosen if isinstance(chosen, list) else [chosen]
         if not chosen:
             raise ValueError(f"No event type given for {code}")
+        for et in chosen:
+            _check_dataset_event_type(et)
         cells.extend((code, et) for et in dict.fromkeys(chosen))
     return cells
 
@@ -582,7 +635,19 @@ def _normalize_context_keys(
             cell_df = context
             if ColName.EXPANSION in cell_df.columns:
                 cell_df = cell_df.filter(pl.col(ColName.EXPANSION) == code)
-            if ColName.EVENT_TYPE in cell_df.columns:
+            if ColName.DATASET_EVENT_TYPE in cell_df.columns:
+                cell_df = cell_df.filter(
+                    pl.col(ColName.DATASET_EVENT_TYPE) == event_type
+                )
+            elif ColName.EVENT_TYPE in cell_df.columns:
+                if event_type in COMBINED_EVENT_TYPES:
+                    raise ValueError(
+                        f"{code} {event_type} rows carry their own queue as "
+                        f"event_type ({', '.join(COMBINED_EVENT_TYPES[event_type])}), "
+                        "so a context frame can't be matched on it. Key the frame "
+                        "by dataset_event_type instead, e.g. by including it in "
+                        "the group_by that built it."
+                    )
                 cell_df = cell_df.filter(pl.col(ColName.EVENT_TYPE) == event_type)
             result[(code, event_type)] = cell_df
         return result
@@ -633,8 +698,13 @@ def summon(
     write_cache: bool = True,
     card_context: pl.DataFrame | dict | None = None,
     set_context: pl.DataFrame | dict | None = None,
-    event_type: EventTypeSpec = EventType.PREMIER,
+    dataset_event_type: EventTypeSpec | None = None,
+    *,
+    event_type: EventTypeSpec | None = None,
 ) -> pl.DataFrame:
+    dataset_event_type = _dataset_event_type_arg(
+        dataset_event_type, event_type, stacklevel=3
+    )
     specs = get_specs()
 
     if extensions is not None:
@@ -647,7 +717,7 @@ def summon(
 
     assert codes, "Please ask for at least one set"
 
-    cells = _event_type_cells(event_type, codes)
+    cells = _event_type_cells(dataset_event_type, codes)
     card_context_by_cell = _normalize_context_keys(card_context, cells)
     set_context_by_cell = _normalize_context_keys(set_context, cells)
 
@@ -716,7 +786,7 @@ def summon(
 @make_verbose()
 def card_ratings_view(
     set_code: str | list[str],
-    event_type: EventTypeSpec = EventType.PREMIER,
+    dataset_event_type: EventTypeSpec | None = None,
     player_cohort: str = "all",
     deck_colors: str | list[str] = "any",
     time_period: TimePeriod = TimePeriod.ALL_TIME,
@@ -724,6 +794,8 @@ def card_ratings_view(
     columns: list[str] | None = None,
     group_by: list[str] | None = None,
     extensions: dict[str, ColSpec] | list[dict[str, ColSpec]] | None = None,
+    *,
+    event_type: EventTypeSpec | None = None,
 ) -> pl.DataFrame:
     """
     Fetch pre-aggregated card ratings from 17Lands and apply custom aggs. The
@@ -739,6 +811,11 @@ def card_ratings_view(
     cached yet. `CacheUsage.NONE` (the default) means today: cached if
     present, live otherwise.
     """
+    dataset_event_type = _dataset_event_type_arg(
+        dataset_event_type, event_type, stacklevel=3
+    )
+    if dataset_event_type is None:
+        dataset_event_type = EventType.PREMIER
     specs = get_specs()
 
     if extensions is not None:
@@ -751,7 +828,7 @@ def card_ratings_view(
 
     assert codes, "Please ask for at least one set"
 
-    cells = _event_type_cells(event_type, codes)
+    cells = _event_type_cells(dataset_event_type, codes)
 
     m = None
 
@@ -790,12 +867,15 @@ def lazy_select(
     set_code: str,
     view: View,
     columns: list[str],
-    event_type: EventType = EventType.PREMIER,
+    dataset_event_type: EventType | None = None,
     filter_spec: dict | None = None,
     extensions: dict[str, ColSpec] | list[dict[str, ColSpec]] | None = None,
     card_context: dict | pl.DataFrame | None = None,
     set_context: dict | pl.DataFrame | None = None,
+    *,
+    event_type: EventType | None = None,
 ) -> pl.LazyFrame:
+    event_type = _dataset_event_type_arg(dataset_event_type, event_type, stacklevel=2)
     specs = get_specs()
 
     if extensions is not None:
@@ -804,6 +884,9 @@ def lazy_select(
         for ext in extensions:
             specs.update(ext)
 
+    if event_type is None:
+        event_type = cache.premier_event_type(set_code)
+    _check_dataset_event_type(event_type)
     cell = (set_code, event_type)
     col_def_map = _hydrate_col_defs(
         set_code,
@@ -813,8 +896,9 @@ def lazy_select(
         event_type,
     )
 
-    df_path = cache.data_file_path(set_code, view, event_type)
-    base_view_df = pl.scan_parquet(df_path).with_columns(_pick_ordinal_col(1))
+    base_view_df = _scan_dataset(set_code, view, event_type).with_columns(
+        _pick_ordinal_col(1)
+    )
 
     select_cols = frozenset(columns)
 

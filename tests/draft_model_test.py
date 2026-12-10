@@ -594,7 +594,7 @@ def fake_pick_two_view(tmp_path, monkeypatch: pytest.MonkeyPatch) -> pl.DataFram
 
 def test_draft_from_public_data_pick_two(fake_pick_two_view):
     draft = draft_from_public_data(
-        "TS2", "d1", event_type=EventType.PICK_TWO, card_data=False
+        "TS2", "d1", dataset_event_type=EventType.PICK_TWO, card_data=False
     )
 
     first = draft.picks[0]
@@ -619,7 +619,7 @@ def test_draft_from_public_data_pick_two(fake_pick_two_view):
 
 def test_pick_two_round_trip(fake_pick_two_view):
     draft = draft_from_public_data(
-        "TS2", "d1", event_type=EventType.PICK_TWO, card_data=False
+        "TS2", "d1", dataset_event_type=EventType.PICK_TWO, card_data=False
     )
     df = draft_view_df(draft)
 

@@ -302,7 +302,7 @@ Run `spells` with no arguments for an overview of everything on disk — which s
 | `spells path [SET] [--kind]` | print a data path, for scripting |
 | `spells scryfall [--lang LANG\|default]` | update the local Scryfall card cache, downloading only when Scryfall has published newer data |
 
-`add` and `refresh` take `--card-only` to build or check the card file against draft data already on disk, without downloading. `remove` requires `--yes` when run unattended, so a script can never hang on a confirmation prompt.
+`EVENT_TYPE` defaults to the set's Premier Draft data: `PremierDraftCombined` where 17Lands publishes it, otherwise `PremierDraft`. `add` and `refresh` take `--card-only` to build or check the card file against draft data already on disk, without downloading. `remove` requires `--yes` when run unattended, so a script can never hang on a confirmation prompt.
 
 ### Card data
 
@@ -325,6 +325,7 @@ summon(
     extensions: dict[str, ColSpec] | None = None,
     card_context: pl.DataFrame | dict[str, dict[str, Any] | None = None,
     set_context: pl.DataFrame | dict[str, Any] | None = None,
+    dataset_event_type: EventType | str | list | dict | None = None,
     read_cache: bool = True,
     write_cache: bool = True,
     use_streaming: bool = True,
@@ -336,6 +337,8 @@ summon(
 
 - `set_code`: a set code or list of set codes among those that you have added using `spells add`.
 You can use "expansion" as a group_by to separate results from multiple sets, or you can aggregate them together.
+
+- `dataset_event_type`: which of each set's downloaded datasets to read, such as `"TradDraft"`, a list of them, or a dict naming one or more per set. By default, each set's Premier Draft data: `PremierDraftCombined` where 17Lands publishes Premier and Contender drafts together (TRK onward), otherwise `PremierDraft`. Each row's `event_type` is the queue it was played in, so within a combined dataset it separates Premier from Contender drafts; `dataset_event_type` names the dataset itself. To keep one queue, read the combined dataset and filter on the column: `filter_spec={"event_type": "ContenderDraft"}`. A `card_context` or `set_context` DataFrame is matched to each dataset by its `dataset_event_type` column, or by `event_type` for datasets that hold one queue. The argument was called `event_type` before 0.20.0; that name still works, with a warning.
 
 - `columns`: a list of string or `ColName` values to select as non-grouped columns. Valid `ColTypes` are `PICK_SUM`, `NAME_SUM`, `GAME_SUM`, and `AGG`. Min/Max/Unique 
 aggregations of non-numeric (or numeric) data types are not supported. If `None`, use a set of columns modeled on the commonly used values on 17Lands.com/card_data.
@@ -410,7 +413,8 @@ A table of all included columns. Columns can be referenced by enum or by string 
 | --------------------------- | ---------------------------- | ------------- | ------------- | --------------- | --------------- |
 | `NAME`                   | `"name"`                   |         | `GROUP_BY`    | Special handling, don't use in `filter_spec` | String   |
 | `EXPANSION`                 | `"expansion"`                | `DRAFT, GAME` | `GROUP_BY`    | Dataset Column  | String          |    
-| `EVENT_TYPE`                | `"event_type"`               | `DRAFT, GAME` | `GROUP_BY`    | Dataset Column  | String          |    
+| `EVENT_TYPE`                | `"event_type"`               | `DRAFT, GAME` | `GROUP_BY`    | Queue played   | String          |    
+| `DATASET_EVENT_TYPE`                | `"dataset_event_type"`               | `DRAFT, GAME` | `GROUP_BY`    | Dataset read, e.g. `PremierDraftCombined`; `event_type` is the row's queue  | String          |    
 | `DRAFT_ID`                  | `"draft_id"`                 | `DRAFT, GAME` | `FILTER_ONLY` | Dataset column  | String          |   
 | `DRAFT_TIME`                | `"draft_time"`               | `DRAFT, GAME` | `FILTER_ONLY` | Dataset column  | String          |    
 | `DRAFT_DATE`                | `"draft_date"`               | `DRAFT, GAME` | `GROUP_BY`    |                 | `datetime.date` |
