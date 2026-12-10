@@ -256,3 +256,40 @@ def test_a_physical_card_in_any_treatment_beats_a_digital_only_one(cache_of):  #
         "Spidey": "spm#14"
     }
     assert numbers(scryfall.lookup(["Spidey"], ["om1"])) == {"Spidey": "om1#1"}
+
+
+def test_a_flavor_name_stands_for_its_card(cache_of):  # noqa: F811
+    cache_of(
+        [
+            printing("Pack Rat", "rtr", "72", released_at="2012-10-05"),
+            printing(
+                "Pack Rat",
+                "sld",
+                "9",
+                released_at="2022-01-01",
+                set_type="box",
+                flavor_name="Rodents of Unusual Size",
+            ),
+        ]
+    )
+    df = cards.card_table(["Rodents of Unusual Size"], prefer_oldest=True)
+    assert picked(df) == ["RTR#72"]
+    assert df["oracle_name"].to_list() == ["Pack Rat"]
+    assert picked(cards.card_table(["Rodents of Unusual Size"], ["SLD"])) == ["SLD#9"]
+
+
+def test_an_alias_two_cards_carry_is_left_unmatched(cache_of):  # noqa: F811
+    cache_of(
+        [
+            printing("Pack Rat", "sld", "9", flavor_name="Rodent"),
+            printing("Rat Colony", "sld", "10", flavor_name="Rodent"),
+        ]
+    )
+    assert scryfall.lookup(["Rodent"], respell=False) == {}
+
+
+def test_notes_go_to_stderr_so_piped_output_stays_clean(bolts, capfd):
+    cards.card_table([{"name": "Bolt", "set_code": "zzz"}, "Nope"])
+    out, err = capfd.readouterr()
+    assert out == ""
+    assert "isn't printed in ZZZ" in err and "Nope" in err

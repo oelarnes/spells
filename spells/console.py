@@ -44,6 +44,19 @@ def detail(content: str) -> None:
         _out.print(f"      {content}", soft_wrap=True)
 
 
+def note(content: str) -> None:
+    """What a lookup made of its input, on stderr so it never mixes into
+    output the caller pipes; suppressed by --quiet."""
+    if not _quiet:
+        _err.print(f"  {content}", soft_wrap=True)
+
+
+def note_detail(content: str) -> None:
+    """A continuation line under the preceding `note`."""
+    if not _quiet:
+        _err.print(f"      {content}", soft_wrap=True)
+
+
 def error(content: str) -> None:
     """Failures, on stderr and never suppressed."""
     _err.print(f"[red]{content}[/red]", soft_wrap=True)
