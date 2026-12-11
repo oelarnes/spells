@@ -26,13 +26,40 @@ class EventType(StrEnum):
     PREMIER_COMBINED = "PremierDraftCombined"
     TRADITIONAL = "TradDraft"
     PICK_TWO = "PickTwoDraft"
+    SEALED = "Sealed"
+    SEALED_COMBINED = "SealedCombined"
+    TRAD_SEALED = "TradSealed"
 
 
 # Datasets that publish several queues together. Their rows keep the queue they
 # were played in as `event_type`; `dataset_event_type` names the dataset.
 COMBINED_EVENT_TYPES = {
     EventType.PREMIER_COMBINED: ("PremierDraft", "ContenderDraft"),
+    EventType.SEALED_COMBINED: (
+        "Sealed",
+        "ArenaDirect_Sealed",
+        "QualifierPlayInSealed",
+    ),
 }
+
+# 17Lands publishes these either alone or inside a combined dataset, never both
+SUPERSEDED_BY = {
+    EventType.PREMIER: EventType.PREMIER_COMBINED,
+    EventType.SEALED: EventType.SEALED_COMBINED,
+}
+
+# a sealed pool isn't drafted, so these datasets have games but no picks
+GAME_ONLY_EVENT_TYPES = frozenset(
+    {EventType.SEALED, EventType.SEALED_COMBINED, EventType.TRAD_SEALED}
+)
+
+
+def dataset_views(event_type: EventType) -> tuple[View, ...]:
+    """The views 17Lands publishes for an event type, the one card names come
+    from first."""
+    if event_type in GAME_ONLY_EVENT_TYPES:
+        return (View.GAME,)
+    return (View.DRAFT, View.GAME)
 
 
 class TimePeriod(StrEnum):

@@ -11,7 +11,7 @@ from spells import cache
 from spells import console
 from spells import http
 from spells import scryfall
-from spells.enums import ColName, View, EventType
+from spells.enums import ColName, View, EventType, dataset_views
 
 
 class CardAttr(StrEnum):
@@ -374,13 +374,18 @@ def _resolve(
     return found
 
 
+NAME_COLUMN_PREFIX = {View.DRAFT: "pack_card_", View.GAME: "deck_"}
+
+
 def names_from_parquet(draft_set_code: str, event_type: EventType) -> list[str]:
-    """Extract card names from pack_card_* columns of a draft parquet."""
-    draft_filepath = cache.data_file_path(draft_set_code, View.DRAFT, event_type)
-    if not os.path.isfile(draft_filepath):
-        raise FileNotFoundError(f"No {event_type} draft file for {draft_set_code}")
-    columns = pl.scan_parquet(draft_filepath).collect_schema().names()
-    prefix = "pack_card_"
+    """The set's card names, from the columns 17Lands pivots by card: a draft
+    file's packs, or a game file's decks for a dataset with no draft data."""
+    view = dataset_views(event_type)[0]
+    filepath = cache.data_file_path(draft_set_code, view, event_type)
+    if not os.path.isfile(filepath):
+        raise FileNotFoundError(f"No {event_type} {view} file for {draft_set_code}")
+    columns = pl.scan_parquet(filepath).collect_schema().names()
+    prefix = NAME_COLUMN_PREFIX[view]
     return [col[len(prefix) :] for col in columns if col.startswith(prefix)]
 
 

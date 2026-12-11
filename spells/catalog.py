@@ -7,7 +7,7 @@ date it was last published. Two things follow from using it:
 - It *enumerates*. The bucket is not listable, so nothing else can answer
   "what sets could I add?" It also distinguishes "not published" from
   "published and you don't have it": old expansions have no draft data at all.
-- It reports formats spells does not model (Sealed, TradSealed, QuickDraft).
+- It reports formats spells does not model (QuickDraft, PickTwoTradDraft).
   Those are surfaced as unsupported rather than dropped, so `check` never
   silently hides published data.
 
@@ -26,7 +26,7 @@ import re
 import requests
 
 from spells import http
-from spells.enums import EventType, View
+from spells.enums import EventType, View, dataset_views
 
 PUBLIC_DATASETS_API = "https://www.17lands.com/api/public_datasets"
 
@@ -64,6 +64,12 @@ class Dataset:
     def is_supported(self) -> bool:
         return self.event_type is not None
 
+    @property
+    def is_addable(self) -> bool:
+        """Whether spells can add it: an event type it models, with the file
+        card names come from published (old sets' games have no drafts)."""
+        return self.is_supported and bool(self.url(dataset_views(self.event_type)[0]))
+
     def url(self, view: View) -> str | None:
         return {View.DRAFT: self.draft_url, View.GAME: self.game_url}.get(view)
 
@@ -95,10 +101,8 @@ class Catalog:
         return None
 
     def is_addable(self, expansion: str) -> bool:
-        """Whether any event type spells models has draft data published."""
-        return any(
-            d.is_supported and d.draft_url for d in self.for_expansion(expansion)
-        )
+        """Whether any of the expansion's datasets can be added."""
+        return any(d.is_addable for d in self.for_expansion(expansion))
 
     def updated(self, expansion: str) -> date | None:
         dates = [
