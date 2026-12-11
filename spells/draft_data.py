@@ -31,6 +31,7 @@ from spells.cards import (
 )
 from spells.enums import (
     COMBINED_EVENT_TYPES,
+    dataset_views,
     View,
     ColName,
     ColType,
@@ -446,6 +447,12 @@ def _pick_events(
 
 
 def _scan_dataset(set_code: str, view: View, event_type: EventType) -> pl.LazyFrame:
+    if view not in dataset_views(event_type):
+        raise ValueError(
+            f"{event_type} has no {view} data: 17Lands publishes only "
+            f"{', '.join(dataset_views(event_type))} data for it, so columns from "
+            f"the {view} view, such as picks, aren't available"
+        )
     return pl.scan_parquet(
         cache.data_file_path(set_code, view, event_type)
     ).with_columns(pl.lit(str(event_type)).alias(ColName.DATASET_EVENT_TYPE))

@@ -20,7 +20,7 @@ def parsed() -> Catalog:
 
 
 def test_parse_reads_every_dataset(parsed):
-    assert len(parsed.datasets) == 5
+    assert len(parsed.datasets) == 6
 
 
 def test_parse_maps_known_formats_to_event_types(parsed):
@@ -105,14 +105,23 @@ def test_expansion_is_read_from_game_data_when_draft_is_unpublished():
 
 
 def test_parse_keeps_unsupported_formats_but_leaves_event_type_unset(parsed):
-    sealed = [d for d in parsed.datasets if d.format_name == "Sealed"]
-    assert len(sealed) == 1
-    assert sealed[0].event_type is None
-    assert not sealed[0].is_supported
+    quick = [d for d in parsed.datasets if d.format_name == "QuickDraft"]
+    assert len(quick) == 1
+    assert quick[0].event_type is None
+    assert not quick[0].is_supported
+
+
+def test_a_sealed_dataset_is_addable_from_its_games_alone(parsed):
+    sealed = parsed.get("MSH", EventType.SEALED)
+    assert sealed.draft_url is None and sealed.is_addable
+
+
+def test_a_draft_format_without_draft_data_is_not_addable(parsed):
+    assert not parsed.get("KHM", EventType.PREMIER).is_addable
 
 
 def test_get_never_matches_an_unsupported_format(parsed):
-    """`get` is keyed by EventType, so Sealed rows are unreachable through it."""
+    """`get` is keyed by EventType, so QuickDraft rows are unreachable through it."""
     for dataset in parsed.datasets:
         if not dataset.is_supported:
             continue
@@ -130,7 +139,7 @@ def test_expansions_are_deduplicated_in_order(parsed):
 
 
 def test_for_expansion_groups_every_format(parsed):
-    assert len(parsed.for_expansion("MSH")) == 3
+    assert len(parsed.for_expansion("MSH")) == 4
 
 
 def test_parse_skips_rows_missing_identity():

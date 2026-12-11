@@ -307,7 +307,8 @@ def _write_set_parquets(
 
     The card file is set-level (shared across event types), so a second call for
     the same set with a different event_type only adds the event-type-specific
-    context, draft, and game parquets.
+    context, draft, and game parquets. Without draft rows, as for sealed, no
+    draft parquet is written.
     """
     set_dir = external_dir / set_code
     if not set_dir.is_dir():
@@ -319,14 +320,15 @@ def _write_set_parquets(
     pl.DataFrame(
         {
             "release_date": [release_date or datetime.date(2026, 1, 1)],
-            "picks_per_pack": [14],
+            "picks_per_pack": pl.Series([14 if draft_rows else None], dtype=pl.Int64),
         }
     ).write_parquet(set_dir / f"{set_code}_{event_type}_context.parquet")
 
-    pick_two = "pick_2" in draft_rows[0]
-    pl.DataFrame(draft_rows, schema=_draft_schema(pick_two)).write_parquet(
-        set_dir / f"{set_code}_{event_type}_draft.parquet"
-    )
+    if draft_rows:
+        pick_two = "pick_2" in draft_rows[0]
+        pl.DataFrame(draft_rows, schema=_draft_schema(pick_two)).write_parquet(
+            set_dir / f"{set_code}_{event_type}_draft.parquet"
+        )
 
     if game_rows is not None:
         pl.DataFrame(game_rows, schema=_game_schema()).write_parquet(

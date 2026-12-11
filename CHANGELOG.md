@@ -2,6 +2,22 @@
 
 Earlier releases are listed on the [GitHub releases page](https://github.com/oelarnes/spells/releases).
 
+## 0.22.0 — sealed
+
+### Added
+
+- **Sealed datasets:** `Sealed`, `TradSealed` and `SealedCombined`. From TRK on, `SealedCombined` holds Sealed, Arena Direct and Qualifier play-in events, with each row's queue in `event_type` (`Sealed`, `ArenaDirect_Sealed`, `QualifierPlayInSealed`). Add one with `spells add TRK SealedCombined`, and read it with `summon(..., dataset_event_type="SealedCombined")` or `card_ratings_view`.
+- 17Lands publishes sealed datasets with game data only, so:
+  - card names come from the game file;
+  - the set context's release date is the first day with more than 100 games, and `picks_per_pack` is null;
+  - asking a sealed dataset for a pick column raises a `ValueError` saying it has no draft data.
+- `SealedCombined` replaces a set's `Sealed` data, as `PremierDraftCombined` replaces `PremierDraft`: adding it removes the other, and `spells doctor` reports one held beside it.
+- `spells check`, `status` and the wizard treat a sealed dataset as complete with its game file and set context. The wizard offers it for new sets, unticked.
+
+### Fixed
+
+- `spells add` built the set context with the deprecated `event_type=` argument, raising a `FutureWarning` of its own.
+
 ## 0.21.1 — flavor names
 
 ### Changed

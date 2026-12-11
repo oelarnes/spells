@@ -29,6 +29,15 @@
     }
   },
   {
+    "expansion": "MSH",
+    "event_type": "QuickDraft",
+    "last_updated": "2026-07-26",
+    "urls": {
+      "game": "https://data.17landscapes.com/analysis_data/game_data/game_data_public.MSH.QuickDraft.csv.gz",
+      "replay": "https://data.17landscapes.com/analysis_data/replay_data/replay_data_public.MSH.QuickDraft.csv.gz"
+    }
+  },
+  {
     "expansion": "BLB",
     "event_type": "TradDraft",
     "last_updated": "2024-09-05",
