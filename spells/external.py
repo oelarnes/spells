@@ -18,7 +18,7 @@ from spells import console
 from spells import http
 from spells import scryfall
 from spells.catalog import DATASET_TEMPLATE, RESOURCE_TEMPLATE
-from spells.enums import View, ColName, EventType
+from spells.enums import SUPERSEDED_BY, View, ColName, EventType, dataset_views
 from spells.schema import schema
 from spells.draft_data import summon
 
@@ -38,19 +38,21 @@ def _add(
         f"in {cache.external_set_path(set_code)}",
     )
 
+    names_view, *other_views = dataset_views(event_type)
     download_data_set(
-        set_code, View.DRAFT, event_type=event_type, force_download=force_download
+        set_code, names_view, event_type=event_type, force_download=force_download
     )
-    draft_names = cards.names_from_parquet(set_code, event_type)
+    names = cards.names_from_parquet(set_code, event_type)
     # a new set's cards are only in a cache synced since it was released
     _sync_scryfall()
     booster_sets = cards.booster_source_sets(set_code)
     cards.write_card_file(
-        set_code, draft_names, force_download=force_download, booster_sets=booster_sets
+        set_code, names, force_download=force_download, booster_sets=booster_sets
     )
-    download_data_set(
-        set_code, View.GAME, event_type=event_type, force_download=force_download
-    )
+    for view in other_views:
+        download_data_set(
+            set_code, view, event_type=event_type, force_download=force_download
+        )
 
     get_set_context(
         set_code,
@@ -58,24 +60,24 @@ def _add(
         force_download=force_download,
         booster_sets=booster_sets,
     )
-    if event_type == EventType.PREMIER_COMBINED:
-        _drop_superseded_premier(set_code)
+    _drop_superseded(set_code, event_type)
     return 0
 
 
-def _drop_superseded_premier(set_code: str) -> None:
-    """17Lands publishes a set's Premier drafts either alone or combined with
-    Contender, never both, so the combined dataset replaces the other."""
-    prefix = f"{set_code}_{EventType.PREMIER}_"
-    if any(
-        name.startswith(prefix)
-        for name in os.listdir(cache.external_set_path(set_code))
-    ):
-        console.info(
-            f"{EventType.PREMIER_COMBINED} replaces {set_code}'s "
-            f"{EventType.PREMIER} data"
-        )
-        _remove_event_type(set_code, EventType.PREMIER)
+def _drop_superseded(set_code: str, event_type: EventType) -> None:
+    """17Lands publishes a set's Premier drafts, or its Sealed events, either
+    alone or in a combined dataset, never both, so the combined dataset
+    replaces the other."""
+    for replaced, combined in SUPERSEDED_BY.items():
+        if combined != event_type:
+            continue
+        prefix = f"{set_code}_{replaced}_"
+        if any(
+            name.startswith(prefix)
+            for name in os.listdir(cache.external_set_path(set_code))
+        ):
+            console.info(f"{combined} replaces {set_code}'s {replaced} data")
+            _remove_event_type(set_code, replaced)
 
 
 def _sync_scryfall() -> None:
@@ -89,7 +91,7 @@ def _sync_scryfall() -> None:
 
 def _add_card_only(set_code: str, event_type: EventType) -> int:
     console.info(
-        f"Checking card file for {set_code} against existing {event_type} draft data",
+        f"Checking card file for {set_code} against existing {event_type} data",
     )
     try:
         names = cards.names_from_parquet(set_code, event_type)
@@ -109,7 +111,7 @@ def _refresh(set_code: str, event_type: EventType):
 
 def _refresh_card_only(set_code: str, event_type: EventType) -> int:
     console.info(
-        f"Rebuilding card file for {set_code} from existing {event_type} draft data",
+        f"Rebuilding card file for {set_code} from existing {event_type} data",
     )
     try:
         names = cards.names_from_parquet(set_code, event_type)
@@ -252,6 +254,11 @@ def download_data_set(
     return 0
 
 
+# the fewest games a sealed dataset logs on a day for it to count as the
+# release, rather than a handful of early games
+RELEASE_DAY_MIN_GAMES = 100
+
+
 def get_set_context(
     set_code: str,
     event_type: EventType,
@@ -266,17 +273,29 @@ def get_set_context(
         )
         return 1
 
-    df = summon(
-        set_code,
-        columns=[ColName.NUM_TAKEN],
-        group_by=[ColName.DRAFT_DATE, ColName.PICK_NUM],
-        event_type=event_type,
-    )
+    if View.DRAFT in dataset_views(event_type):
+        df = summon(
+            set_code,
+            columns=[ColName.NUM_TAKEN],
+            group_by=[ColName.DRAFT_DATE, ColName.PICK_NUM],
+            dataset_event_type=event_type,
+        ).filter(pl.col(ColName.NUM_TAKEN) > 1000)
+        picks_per_pack = pl.col(ColName.PICK_NUM).max()
+    else:
+        # a sealed dataset has no picks; its release is the first day with
+        # games in earnest
+        df = summon(
+            set_code,
+            columns=[ColName.NUM_GAMES],
+            group_by=[ColName.DRAFT_DATE],
+            dataset_event_type=event_type,
+        ).filter(pl.col(ColName.NUM_GAMES) > RELEASE_DAY_MIN_GAMES)
+        picks_per_pack = pl.lit(None, dtype=pl.Int64)
 
-    context_df = df.filter(pl.col(ColName.NUM_TAKEN) > 1000).select(
+    context_df = df.select(
         [
             pl.col(ColName.DRAFT_DATE).min().alias("release_date"),
-            pl.col(ColName.PICK_NUM).max().alias("picks_per_pack"),
+            picks_per_pack.alias("picks_per_pack"),
             # the sets the draft booster pulls from, which card lookups prefer
             pl.lit(
                 cards.booster_source_sets(set_code)

@@ -22,7 +22,7 @@ from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
 
 from spells import cache, catalog, console, external, inventory, render, repair
 from spells.catalog import CheckRow, Freshness, Target
-from spells.enums import EventType, View
+from spells.enums import EventType, View, dataset_views
 
 # how many set codes to name before the list stops fitting a narrow terminal
 NAMED = 4
@@ -128,7 +128,7 @@ def _targets(inv: inventory.Inventory, cat: catalog.Catalog) -> list[Target]:
         }
         for event_type in sorted(published | set(set_inv.events)):
             files = set_inv.events.get(event_type)
-            for view in render.CHECKED_VIEWS:
+            for view in dataset_views(event_type):
                 local = getattr(files, view, None) if files else None
                 targets.append(
                     Target(
@@ -177,7 +177,7 @@ def candidates(
     started = bool(_held(inv))
     for expansion in catalog.unadded(cat, _held(inv)):
         for dataset in cat.for_expansion(expansion):
-            if dataset.is_supported and dataset.draft_url:
+            if dataset.is_addable:
                 offers.setdefault(
                     (expansion, dataset.event_type),
                     (

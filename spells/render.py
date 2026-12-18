@@ -15,7 +15,7 @@ from rich.table import Table
 from spells import catalog, repair
 from spells.catalog import Freshness
 from spells.console import sizeof_fmt
-from spells.enums import EventType, View
+from spells.enums import EventType
 from spells.inventory import Anomaly, AnomalyKind, Inventory
 
 console = Console()
@@ -170,8 +170,6 @@ FRESHNESS_STYLE = {
     Freshness.UNPUBLISHED: ("[dim]unpublished[/dim]", "17Lands does not publish it"),
     Freshness.UNKNOWN: ("[dim]unknown[/dim]", "could not determine"),
 }
-
-CHECKED_VIEWS = (View.DRAFT, View.GAME)
 
 UNADDED_SHOWN = 5
 

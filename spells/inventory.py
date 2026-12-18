@@ -14,7 +14,7 @@ import re
 
 from spells import cache
 from spells.cache import DataDir
-from spells.enums import EventType, TimePeriod
+from spells.enums import SUPERSEDED_BY, EventType, TimePeriod, dataset_views
 
 # {set}_{event_type}_{view}.parquet, and the set-level {set}_card.parquet
 DATASET_VIEWS = ("draft", "game", "context")
@@ -100,7 +100,10 @@ class EventFiles:
 
     @property
     def missing(self) -> tuple[str, ...]:
-        return tuple(v for v in DATASET_VIEWS if getattr(self, v) is None)
+        needed = (*dataset_views(self.event_type), "context")
+        return tuple(
+            v for v in DATASET_VIEWS if v in needed and getattr(self, v) is None
+        )
 
     @property
     def is_pick_two(self) -> bool:
@@ -288,13 +291,16 @@ def _superseded_event_types(
 ) -> dict[EventType, EventType]:
     """Datasets held alongside the combined dataset that replaced them.
 
-    17Lands publishes a set's Premier drafts either alone or combined with
-    Contender, never both.
+    17Lands publishes a set's Premier drafts, or its Sealed events, either
+    alone or in a combined dataset, never both.
     """
-    combined = events.get(EventType.PREMIER_COMBINED)
-    if combined is None or combined.draft is None or EventType.PREMIER not in events:
-        return {}
-    return {EventType.PREMIER: EventType.PREMIER_COMBINED}
+    superseded = {}
+    for replaced, combined in SUPERSEDED_BY.items():
+        held = events.get(combined)
+        names_view = dataset_views(combined)[0]
+        if held and getattr(held, names_view) and replaced in events:
+            superseded[replaced] = combined
+    return superseded
 
 
 def _scan_snapshots(inv: SetInventory, set_dir: Path, store: DataDir) -> SnapshotStats:

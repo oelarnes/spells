@@ -16,7 +16,7 @@ from spells.render import console, err_console
 from spells.cache import DataDir
 from spells.catalog import Target
 from spells import repair
-from spells.enums import EventType
+from spells.enums import EventType, dataset_views
 from spells.inventory import Anomaly, Inventory
 
 
@@ -300,7 +300,7 @@ def _targets(
         held = set(set_inv.events) if set_inv else set()
         for event_type in sorted(published | held):
             files = set_inv.events.get(event_type) if set_inv else None
-            for view in render.CHECKED_VIEWS:
+            for view in dataset_views(event_type):
                 local = getattr(files, view, None) if files else None
                 targets.append(
                     Target(expansion, event_type, view, local.mtime if local else None)
